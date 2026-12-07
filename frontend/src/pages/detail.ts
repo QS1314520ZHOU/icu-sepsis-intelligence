@@ -27,13 +27,12 @@ const sheetOrder = ['MAP_IBP','SBP_IBP','DBP_IBP','MAP_NIBP','SBP_NIBP','DBP_NIB
           {{ patient?.label || '患者详情' }}
           <span class="tag" *ngIf="patient">{{ patient.bed }} 床 · 模拟</span>
         </h1>
-        <p class="muted">{{ patient?.encounterId }} · 时间显示为本机时区，API 使用 UTC</p>
+        <p class="muted">{{ patient?.encounterId }}</p>
       </div>
       <button class="primary" *ngIf="api.has('DOCTOR')" (click)="assess()" [disabled]="busy">
         {{ busy ? '评估处理中…' : '执行规则筛查' }}
       </button>
     </div>
-    <div class="notice" *ngIf="!embedded">仅模拟演示 · 不能代替临床诊断 · 不自动开立医嘱 · 模型不可用</div>
     <p class="error" role="alert" *ngIf="error">{{ error }}</p>
     <section
       class="assessment-ribbon"
@@ -41,13 +40,13 @@ const sheetOrder = ['MAP_IBP','SBP_IBP','DBP_IBP','MAP_NIBP','SBP_NIBP','DBP_NIB
       aria-label="最近一次筛查摘要"
     >
       <div>
-        <small>最近筛查 · 非诊断</small
+        <small>最近筛查</small
         ><strong [class.attention-text]="a.screeningStatus === 'hemodynamic_instability'">{{
           text(a.screeningStatus)
         }}</strong>
       </div>
       <div>
-        <small>qSOFA · 非概率</small
+        <small>qSOFA</small
         ><strong
           >{{ a.ruleScore ?? '无法计算' }} <span *ngIf="a.ruleScore !== null">/ 3</span></strong
         >
@@ -57,7 +56,7 @@ const sheetOrder = ['MAP_IBP','SBP_IBP','DBP_IBP','MAP_NIBP','SBP_NIBP','DBP_NIB
         ><strong>{{
           a.missingFeatures.length
             ? a.missingFeatures.length + ' 项缺失 / 过期 / 无效'
-            : '满足演示筛查输入'
+            : '满足筛查输入'
         }}</strong>
       </div>
       <div>

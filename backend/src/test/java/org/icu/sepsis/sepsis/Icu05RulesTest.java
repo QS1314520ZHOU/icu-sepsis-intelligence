@@ -121,6 +121,88 @@ class Icu05RulesTest {
     assertEquals("FLUID_AMOUNT_INCOMPLETE", item(w, "C3").get("reason"));
   }
 
+  @Test void normalVitalsInWindowDefaultCompleteFluid() {
+    Evidence e = full();
+    e.lactate.clear(); e.lactate.add(new Point(at(30), 1.4, null, "l"));
+    e.map.clear(); e.map.add(new Point(at(30), 72, "NIBP", "m"));
+    e.drugs.clear(); // 无任何输注记录也应默认完成
+    assertEquals(true, item(win(Icu05Rules.evaluate(e), "1h"), "C3").get("value"));
+    assertEquals(true, item(win(Icu05Rules.evaluate(e), "3h"), "C3").get("value"));
+    assertEquals(true, item(win(Icu05Rules.evaluate(e), "6h"), "C3").get("value"));
+  }
+
+  @Test void abnormalOrMissingVitalsKeepRecordBasedFluid() {
+    Evidence abnormal = full(); // 时窗内乳酸 4.6 ≥2 且 MAP 58 <65，不满足默认完成
+    abnormal.drugs.removeIf(d -> fluidName(d));
+    assertEquals(false, item(win(Icu05Rules.evaluate(abnormal), "3h"), "C3").get("value"));
+    Evidence missing = full();
+    missing.lactate.clear(); missing.map.clear();
+    missing.drugs.removeIf(d -> fluidName(d));
+    assertEquals(false, item(win(Icu05Rules.evaluate(missing), "3h"), "C3").get("value"));
+    Evidence lowMap = full();
+    lowMap.lactate.clear(); lowMap.lactate.add(new Point(at(30), 1.4, null, "l"));
+    lowMap.map.clear(); lowMap.map.add(new Point(at(30), 58, "IBP", "m"));
+    lowMap.drugs.removeIf(d -> fluidName(d));
+    assertEquals(false, item(win(Icu05Rules.evaluate(lowMap), "3h"), "C3").get("value"));
+  }
+
+  /** 乳酸/血压"正常"的边界：MAP=65 属于 C1 触发侧不算正常；负值乳酸无效；冲突只看最新时点。 */
+  @Test void fluidDefaultBoundaryConflictAndInvalidValues() {
+    Evidence atMap65 = fluidNormalBase();
+    atMap65.map.clear(); atMap65.map.add(new Point(at(30), 65, "IBP", "m"));
+    assertEquals(false, item(win(Icu05Rules.evaluate(atMap65), "3h"), "C3").get("value"), "MAP=65 不算血压正常");
+
+    Evidence negativeLactate = fluidNormalBase();
+    negativeLactate.lactate.clear(); negativeLactate.lactate.add(new Point(at(30), -3, null, "l"));
+    assertEquals(false, item(win(Icu05Rules.evaluate(negativeLactate), "3h"), "C3").get("value"), "负值乳酸不参与正常判定");
+
+    Evidence latestConflict = fluidNormalBase();
+    latestConflict.lactate.add(new Point(at(30), 1.6, null, "l2")); // 两条都在正常范围，只有冲突逻辑能拦住
+    assertEquals(false, item(win(Icu05Rules.evaluate(latestConflict), "3h"), "C3").get("value"), "最新时点同刻冲突不默认完成");
+
+    Evidence historicalConflict = fluidNormalBase();
+    historicalConflict.lactate.add(0, new Point(at(10), 9.0, null, "old1"));
+    historicalConflict.lactate.add(1, new Point(at(10), 1.1, null, "old2"));
+    assertEquals(true, item(win(Icu05Rules.evaluate(historicalConflict), "3h"), "C3").get("value"), "更早时点的冲突不影响最新正常值");
+  }
+
+  static Evidence fluidNormalBase() {
+    Evidence e = full();
+    e.lactate.clear(); e.lactate.add(new Point(at(30), 1.4, null, "l"));
+    e.map.clear(); e.map.add(new Point(at(30), 72, "NIBP", "m"));
+    e.drugs.clear();
+    return e;
+  }
+
+  /** 来源失败/截断会留下部分已读点：此时不得默认完成，与 C1/A1 的 SOURCE_ERROR 约定一致。 */
+  @Test void fluidDefaultBlockedBySourceFailureAndBoundaryValues() {
+    Evidence bedsideFail = fluidNormalBase();
+    bedsideFail.failed.add("bedside");
+    assertEquals(false, item(win(Icu05Rules.evaluate(bedsideFail), "3h"), "C3").get("value"), "血压来源失败不默认完成");
+
+    Evidence lactateFail = fluidNormalBase();
+    lactateFail.failed.add("bGATemp");
+    assertEquals(false, item(win(Icu05Rules.evaluate(lactateFail), "3h"), "C3").get("value"), "乳酸来源失败不默认完成");
+
+    Evidence lactateExactlyTwo = fluidNormalBase();
+    lactateExactlyTwo.lactate.clear(); lactateExactlyTwo.lactate.add(new Point(at(30), 2.0, null, "l"));
+    assertEquals(false, item(win(Icu05Rules.evaluate(lactateExactlyTwo), "3h"), "C3").get("value"), "乳酸=2 不算正常");
+
+    Evidence unknownUnit = fluidNormalBase();
+    unknownUnit.lactate.get(0).lactateUnitKnown = false;
+    assertEquals(false, item(win(Icu05Rules.evaluate(unknownUnit), "3h"), "C3").get("value"), "单位未确认的乳酸不参与");
+  }
+
+  /** 执行用药来源失败时默认完成仍生效（只看乳酸与血压），但窗口保持无法判定，不会整窗达标。 */
+  @Test void fluidDefaultIgnoresDrugSourceFailureButWindowStaysUnknown() {
+    Evidence e = fluidNormalBase();
+    e.failed.add("drugExe");
+    Map<String, Object> w = win(Icu05Rules.evaluate(e), "3h");
+    assertEquals(true, item(w, "C3").get("value"));
+    assertNull(w.get("finish"), "执行用药来源失败时窗口保持无法判定");
+    assertEquals("unknown", w.get("state"));
+  }
+
   @Test void noT0StopsJudgement() {
     Evidence e = full(); e.t0 = null;
     Map<String, Object> r = Icu05Rules.evaluate(e);

@@ -184,7 +184,7 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
     { key: 'ward', label: '科室质控' },
   ];
   /** The department board is for doctors / quality staff (director view); nurses keep the three patient tabs. */
-  get visibleTabs() { return this.tabs.filter(t => !['ward','screening'].includes(t.key) || ((this.api.has('DOCTOR') || this.api.has('QUALITY')) && !this.api.nurseView)); }
+  get visibleTabs() { return this.tabs.filter(t => t.key==='screening' ? (this.api.has('DOCTOR') || this.api.has('QUALITY') || this.api.has('NURSE')) : t.key==='ward' ? ((this.api.has('DOCTOR') || this.api.has('QUALITY')) && !this.api.nurseView) : true); }
   /** 护士 / 医生视图：本机记住手动选择；未选择时按宿主登录账号（如「渝中(护士)」）推断。 */
   private viewAsKey = VIEW_AS_KEY;
   setViewAs(v: 'doctor' | 'nurse') {
@@ -367,8 +367,8 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
       this.patient = p; this.protocol = 'smartcare';
       if (!samePatient) { this.lastStatus = null; this.pendingCount = 0; }
       // Doctors land on the department-wide worklist first; patient-level assessment stays one click away.
-      const canScreenDepartment = s.roles.includes('ROLE_DOCTOR') || s.roles.includes('ROLE_QUALITY');
-      this.view = samePatient ? this.view : canScreenDepartment ? 'screening' : 'risk';
+      const canScreenDepartment = s.roles.includes('ROLE_DOCTOR') || s.roles.includes('ROLE_QUALITY') || s.roles.includes('ROLE_NURSE');
+      this.view = canScreenDepartment ? 'screening' : 'risk';
       this.stopHandshake();
       this.timer = setTimeout(
         () => {

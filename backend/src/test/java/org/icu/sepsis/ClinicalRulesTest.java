@@ -56,6 +56,21 @@ class ClinicalRulesTest {
   }
 
   @Test
+  void onlyFirstFiveDiagnosisClausesAreReadByVerdict() {
+    Observation sixth = o("DIAGNOSIS", null, null);
+    sixth.text = "术后状态，慢性胃炎，高血压，糖尿病，贫血，感染已确诊";
+    assertEquals("unknown", rules.infection(List.of(sixth)), "第6条诊断不参与感染判定");
+    Observation fifth = o("DIAGNOSIS", null, null);
+    fifth.text = "术后状态，慢性胃炎，高血压，糖尿病，感染已确诊";
+    assertEquals("supported", rules.infection(List.of(fifth)), "前5条内命中即参与判定");
+    Observation part1 = o("DIAGNOSIS", null, null);
+    part1.text = "术后状态，慢性胃炎，高血压";
+    Observation part2 = o("DIAGNOSIS", null, null);
+    part2.text = "糖尿病，贫血，感染已确诊";
+    assertEquals("unknown", rules.infection(List.of(part1, part2)), "前五条跨诊断记录累计，不按单条记录各算五条");
+  }
+
+  @Test
   void emptyIsUnknown() {
     Assessment a = rules.assess(List.of(), t);
     assertNull(a.ruleScore);

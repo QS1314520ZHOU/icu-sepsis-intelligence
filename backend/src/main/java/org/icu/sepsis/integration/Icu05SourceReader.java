@@ -159,8 +159,9 @@ public class Icu05SourceReader {
     // (authTime = report time, later than sampling, so the two are not mixed). itemCode LAC/LAC1 only (no LDH).
     if (!blank(hisPid) && e.lactate.isEmpty()) {
       try {
+        for (String collection : List.of("VI_ICU_EXAM_ITEM", "VI_ICU_EXAM_ITEM_20261116"))
         for (Document d : bounded(dataCenter
-                .getCollection("VI_ICU_EXAM_ITEM")
+                .getCollection(collection)
                 .find(
                     new Document("hisPid", hisPid)
                         .append("itemCode", new Document("$regex", "^(LAC|LAC[0-9]+)$"))
@@ -171,7 +172,7 @@ public class Icu05SourceReader {
                         .append("unit", 1)
                         .append("authTime", 1)
                         .append("_id", 1))
-                ,400,e,"VI_ICU_EXAM_ITEM.lactate")) {
+                ,400,e,collection+".lactate")) {
           Double v = num(d.get("result"));
           Instant t = toInstant(d.get("authTime"));
           if (v == null || t == null) continue;
@@ -182,7 +183,7 @@ public class Icu05SourceReader {
                           Math.abs(p.value - v) < 1e-9
                               && Math.abs(Duration.between(p.time, t).toSeconds()) < 60);
           if (dup) continue;
-          Point point = new Point(t, v, "LAB_REPORT_TIME", "DataCenter.VI_ICU_EXAM_ITEM:" + d.get("_id"));
+          Point point = new Point(t, v, "LAB_REPORT_TIME", "DataCenter."+collection+":" + d.get("_id"));
           point.rawValue = d.get("result"); point.rawUnit = d.get("unit") == null ? null : String.valueOf(d.get("unit"));
           point.timeMeaning = "结果时间（authTime，非采样时间）";
           point.lactateUnitKnown = confirmedLactateUnit(point.rawUnit);

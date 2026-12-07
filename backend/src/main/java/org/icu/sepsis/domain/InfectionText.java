@@ -13,6 +13,9 @@ import java.util.regex.Pattern;
 public final class InfectionText {
   private InfectionText() {}
 
+  /** 只读取诊断列表前 5 条参与匹配；更靠后的历史/次要诊断不作为感染或 ARDS 线索（2026-12 主任规则）。 */
+  public static final int DIAGNOSIS_CLAUSE_LIMIT = 5;
+
   public enum Clause { NONE, POSITIVE, NEGATED, UNCERTAIN, HISTORY }
 
   /** "Cannot exclude" wording: the infection stays possible. Checked before plain negation. */
@@ -31,7 +34,26 @@ public final class InfectionText {
 
   public static List<String> clauses(String text) {
     if (text == null || text.isBlank()) return List.of();
-    return Arrays.asList(text.toLowerCase(Locale.ROOT).split("[，,。；;|\\n]"));
+    List<String> out = new ArrayList<>();
+    for (String c : text.toLowerCase(Locale.ROOT).split("[，,。；;|\\n]")) {
+      if (!c.isBlank()) out.add(c); // 连续分隔符产生的空条款不占"前五条"名额
+    }
+    return out;
+  }
+
+  /** 保留原文大小写，只取前 {@code max} 条非空诊断，其余丢弃；用于需要原文展示的匹配入口。 */
+  public static String limitClauses(String text, int max) {
+    if (text == null || text.isBlank() || max <= 0) return text == null ? "" : text;
+    String[] all = text.split("[，,。；;|\\n]");
+    List<String> real = new ArrayList<>();
+    for (String p : all) if (!p.isBlank()) real.add(p);
+    if (real.size() <= max) return text;
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < max; i++) {
+      if (i > 0) out.append('；');
+      out.append(real.get(i));
+    }
+    return out.toString();
   }
 
   /** Classify one clause against a keyword list. */
@@ -62,10 +84,11 @@ public final class InfectionText {
     return NEG_AFTER.matcher(c.substring(end)).find();
   }
 
-  /** True when any clause carries a positive or "cannot exclude" infection clue. */
+  /** True when any of the first {@link #DIAGNOSIS_CLAUSE_LIMIT} clauses carries a positive or "cannot exclude" infection clue. */
   public static boolean hasClue(String text, List<String> keywords) {
-    for (String clause : clauses(text)) {
-      Clause k = classify(clause, keywords);
+    List<String> clauses = clauses(text);
+    for (int i = 0; i < clauses.size() && i < DIAGNOSIS_CLAUSE_LIMIT; i++) {
+      Clause k = classify(clauses.get(i), keywords);
       if (k == Clause.POSITIVE || k == Clause.UNCERTAIN) return true;
     }
     return false;

@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "app.source.mode", havingValue = "smartcare")
 public class ResearchSourceReader {
+  private static final List<String> LAB_DETAIL_COLLECTIONS = List.of("VI_ICU_EXAM_ITEM", "VI_ICU_EXAM_ITEM_20261116");
   public static final Map<String, List<String>> LAB_CODES = Map.of(
       "PLT", List.of("PLT"),
       "TBIL", List.of("TBIL"),
@@ -55,7 +56,8 @@ public class ResearchSourceReader {
     List<String> codes = new ArrayList<>();
     LAB_CODES.values().forEach(codes::addAll);
     try {
-      for (Document d : dataCenter.getCollection("VI_ICU_EXAM_ITEM").find(new Document("hisPid", hisPid).append("itemCode", new Document("$in", codes))
+      for (String collection : LAB_DETAIL_COLLECTIONS)
+      for (Document d : dataCenter.getCollection(collection).find(new Document("hisPid", hisPid).append("itemCode", new Document("$in", codes))
           .append("authTime", new Document("$gte", Date.from(from)).append("$lte", Date.from(to))))
           .projection(new Document("itemCode", 1).append("result", 1).append("unit", 1).append("authTime", 1)).limit(2000)) {
         Double v = Icu05SourceReader.num(d.get("result"));

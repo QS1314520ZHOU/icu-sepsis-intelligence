@@ -10,12 +10,9 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
       <div>
         <p class="eyebrow">SEPSIS INTELLIGENCE</p>
         <h1>脓毒症风险总览</h1>
-        <p class="muted">优先处理待复核预警与任务。所有统计来自当前授权科室后端。</p>
+        <p class="muted">优先处理待复核预警与任务。</p>
       </div>
       <button (click)="load()">刷新总览</button>
-    </div>
-    <div class="notice">
-      开发验证环境 · 全部为模拟患者 · 当前没有真实模型预测 · 不可用于临床决策
     </div>
     <p class="error" *ngIf="error">{{ error }}</p>
     <ng-container *ngIf="o && !error"
@@ -45,7 +42,7 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
             <a routerLink="/patients">全部患者 →</a>
           </div>
           <p class="muted small">
-            当前页 {{ patients.length }} / {{ patientTotal }} 位 · 非实时监护 · 缺失不按正常值填补
+            当前页 {{ patients.length }} / {{ patientTotal }} 位
           </p>
           <div class="tablewrap">
             <table>
@@ -90,9 +87,7 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
             </table>
             <div class="empty" *ngIf="!patients.length">当前没有授权患者</div>
           </div>
-          <p class="muted small">
-            数值下方为事件时间。所有当前快照均需通过单位、范围、质量与新鲜度校验。
-          </p>
+          <p class="muted small">数值下方为事件时间。</p>
         </section>
         <section class="card work-queue">
           <p class="eyebrow">NEXT ACTION</p>
@@ -106,9 +101,7 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
             ><strong>{{ patientName(a.patientId) }}</strong
             ><small>{{ a.createdAt | date: 'MM-dd HH:mm' }} · 待医生复核</small></a
           >
-          <div class="queue-empty" *ngIf="!alerts.length">
-            暂无待复核预警<span>不代表患者无风险</span>
-          </div>
+          <div class="queue-empty" *ngIf="!alerts.length">暂无待复核预警</div>
           <div class="queue-heading">
             <strong>02 · 执行记录</strong
             ><a routerLink="/bundles" [queryParams]="{ metric: 'open' }">查看全部 →</a>
@@ -117,16 +110,9 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
             ><strong>{{ t.itemName }}</strong
             ><small>{{ patientName(t.patientId) }} · 截止 {{ t.dueAt | date: 'HH:mm' }}</small></a
           >
-          <div class="queue-empty" *ngIf="!tasks.length">
-            暂无待记录任务<span>已记录不等于临床目标达成</span>
-          </div>
-          <p class="muted small">每类最多显示 3 条；数量以顶部汇总为准。规则和任务均为模拟演示。</p>
+          <div class="queue-empty" *ngIf="!tasks.length">暂无待记录任务</div>
+          <p class="muted small">每类最多显示 3 条；数量以顶部汇总为准。</p>
         </section>
-      </div>
-      <div class="safety-strip">
-        <strong>模型未启用</strong
-        ><span>不显示未来风险百分比 · 筛查不等于诊断 · 不自动下达医嘱</span
-        ><a routerLink="/models">核查运行状态 →</a>
       </div></ng-container
     >`,
 })

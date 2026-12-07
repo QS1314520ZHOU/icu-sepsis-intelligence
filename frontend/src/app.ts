@@ -19,8 +19,7 @@ import { Api } from './api';
           </div>
         </header>
         <div class="modulebar">
-          <span>医生模块</span><strong>脓毒症风险与质控 <small>嵌入验证版 0.3</small></strong
-          ><span class="env">模拟 · 不可临床使用</span>
+          <span>医生模块</span><strong>脓毒症风险与质控</strong>
         </div>
         <div class="shell">
           <aside>
@@ -37,11 +36,6 @@ import { Api } from './api';
                 >质控分析</a
               ><a routerLink="/models" routerLinkActive="active">模型与运行状态</a>
             </nav>
-            <div class="sidefoot">
-              证据可追溯<br />操作留痕 · 服务端授权<br /><span
-                >当前：独立演示容器<br />宿主导航适配尚未接入</span
-              >
-            </div>
           </aside>
           <main class="content"><router-outlet /></main></div></ng-container
       ><ng-template #loggedOut><router-outlet /></ng-template

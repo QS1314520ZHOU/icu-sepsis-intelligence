@@ -28,9 +28,14 @@ public class ClinicalRules {
 
   public String infection(List<Observation> es) {
     boolean pos = false, neg = false, maybe = false;
+    // 与 hasClue 一致：全部诊断观察按顺序只读前 5 条，历史/次要诊断不参与判定。
+    int seen = 0;
+    boolean capped = false;
     for (Observation o : es) {
+      if (capped) break;
       if (!"DIAGNOSIS".equals(o.parameterCode) || o.text == null) continue;
       for (String clause : InfectionText.clauses(o.text)) {
+        if (seen++ >= InfectionText.DIAGNOSIS_CLAUSE_LIMIT) { capped = true; break; }
         if (UNCERTAIN.matcher(clause).find()) { maybe = true; continue; }
         switch (InfectionText.classify(clause, org.icu.sepsis.sepsis.SepsisClinicalRules.INFECTION_KEYWORDS)) {
           case UNCERTAIN: maybe = true; break;

@@ -38,7 +38,7 @@ export const labels: Record<string, string> = {
   not_triggered: '当前未触发',
   suspected_requires_review: '疑似休克筛查，需医生复核',
   incomplete: '关键数据不全',
-  sufficient_for_demo_screen: '满足演示筛查输入',
+  sufficient_for_demo_screen: '满足筛查输入',
   weight_missing: '无可核验模型权重',
   not_validated: '未完成临床验证',
 };

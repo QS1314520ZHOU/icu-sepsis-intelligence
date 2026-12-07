@@ -46,6 +46,19 @@ class SmartCareSourceReaderTest {
     assertEquals("available",result.get("status"));assertEquals(3,result.get("denominator"));assertEquals(0,result.get("numerator"));
     assertEquals("missing",result.get("detailStatus"));assertTrue(((List<?>)result.get("denominatorPatients")).isEmpty());
   }
+  @Test void icu08BloodGasValuesFollowReferenceFieldPrecedence(){
+    assertEquals(140d,SmartCareSourceReader.pfRatio(List.of(
+        new Document("code","param_bg_P/Fratio").append("valid","valid").append("fVal",140d).append("strVal","160")
+    )));
+    assertEquals(200d,SmartCareSourceReader.pfRatio(List.of(
+        new Document("code","param_bg_OI").append("valid","valid").append("fVal",99d).append("strVal","200")
+    )));
+    assertEquals(160d,SmartCareSourceReader.pfRatio(List.of(
+        new Document("code","param_bg_po2").append("valid","valid").append("fVal",80d),
+        new Document("code","param_bg_FiO2").append("valid","valid").append("fVal",70d).append("strVal","50")
+    )));
+    assertEquals(168d,SmartCareSourceReader.pfRatio(List.of(new Document("code","param_bg_P/Fratio").append("valid",true).append("fVal",168d))));
+  }
   @Test void emptyOfficialIcu08CohortIsNotReportedAsMissingDetails(){
     when(sc.findOne(any(Query.class),eq(Document.class),eq("icu_monthly_summary")))
         .thenReturn(new Document("denominator",0).append("numerator",0).append("value",0d));
@@ -75,7 +88,8 @@ class SmartCareSourceReaderTest {
   @Test void censoredOrSuffixedValuesDoNotBecomeExactNumbers(){labs(lab("4.2 mmol/L","mmol/L"),lab(">4.2","mmol/L"),lab("NaN","mmol/L"));assertTrue(rows().isEmpty());}
   @Test void staleEncounterRejectsBeforeClinicalQueries(){ApiException e=assertThrows(ApiException.class,()->reader.observations(id,"OLD_STAY","D",now.minusSeconds(60),now));assertEquals("STATE_CONFLICT",e.code);verifyNoInteractions(dc);verify(sc,never()).find(any(Query.class),eq(Document.class),anyString());}
   @Test void unknownAdmissionDoesNotInventAWindow(){patient.remove("icuAdmissionTime");ApiException e=assertThrows(ApiException.class,()->rows());assertEquals("ENCOUNTER_BOUNDARY_UNCONFIRMED",e.code);verifyNoInteractions(dc);}
-  @Test void bedsideWindowClampsToCurrentAdmissionAndHasProjection(){rows();ArgumentCaptor<Query> q=ArgumentCaptor.forClass(Query.class);verify(sc).find(q.capture(),eq(Document.class),eq("bedside"));Document time=(Document)q.getValue().getQueryObject().get("time");assertEquals(patient.get("icuAdmissionTime"),time.get("$gte"));assertEquals(4000,q.getValue().getLimit());assertTrue(q.getValue().getFieldsObject().containsKey("strVal"));assertFalse(q.getValue().getFieldsObject().containsKey("name"));}
+  @Test void bedsideWindowClampsToCurrentAdmissionAndMatchesBothPidTypes(){rows();ArgumentCaptor<Query> q=ArgumentCaptor.forClass(Query.class);verify(sc).find(q.capture(),eq(Document.class),eq("bedside"));Document query=q.getValue().getQueryObject();Document time=(Document)query.get("time");assertEquals(List.of(new ObjectId(id),id),((Document)query.get("pid")).get("$in"));assertEquals(patient.get("icuAdmissionTime"),time.get("$gte"));assertEquals(4000,q.getValue().getLimit());assertTrue(q.getValue().getFieldsObject().containsKey("strVal"));assertFalse(q.getValue().getFieldsObject().containsKey("name"));}
+  @Test void scoreWindowAlsoMatchesBothPidTypes(){rows();ArgumentCaptor<Query> q=ArgumentCaptor.forClass(Query.class);verify(sc).find(q.capture(),eq(Document.class),eq("score"));assertEquals(List.of(new ObjectId(id),id),((Document)q.getValue().getQueryObject().get("pid")).get("$in"));}
   @Test void reportLookupIsBoundedAndDoesNotPretendUniqueEncounter(){rows();ArgumentCaptor<Query> q=ArgumentCaptor.forClass(Query.class);verify(dc,times(2)).find(q.capture(),eq(Document.class),eq("VI_ICU_EXAM_ITEM"));for(Query x:q.getAllValues()){assertEquals("SYNTHETIC_HIS",x.getQueryObject().get("hisPid"));assertEquals(400,x.getLimit());assertTrue(x.getFieldsObject().containsKey("resultStatus"));}}
   @Test void absentHisKeyDoesNotFallbackToMrn(){patient.remove("hisPid");assertTrue(rows().isEmpty());verifyNoInteractions(dc);}
   @Test void medicationAndFluidHelpersFailExplicitlyRatherThanManufactureCompletion(){assertEquals("SOURCE_EXECUTION_UNVERIFIED",assertThrows(ApiException.class,()->reader.findDrugEvent(id,now,now,List.of("test"))).code);assertThrows(ApiException.class,()->reader.findOrderEvent("H",now,now,List.of("test")));assertThrows(ApiException.class,()->reader.fluidVolumeMl(id,now,now));verifyNoInteractions(sc,dc);}

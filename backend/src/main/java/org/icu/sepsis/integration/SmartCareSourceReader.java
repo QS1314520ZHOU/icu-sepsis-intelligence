@@ -86,6 +86,10 @@ public class SmartCareSourceReader {
           Map.entry("sCr", "CREA"),
           Map.entry("CREA", "CREA"),
           Map.entry("Cr", "CREA"));
+  // The active export is split across the live and dated detail collection. The dated
+  // collection is much larger and contains older reports, so query both by indexed hisPid.
+  private static final List<String> LAB_DETAIL_COLLECTIONS =
+      List.of("VI_ICU_EXAM_ITEM", "VI_ICU_EXAM_ITEM_20261116");
 
   private final MongoTemplate smartcare;
   private final MongoTemplate dataCenter;
@@ -136,13 +140,18 @@ public class SmartCareSourceReader {
     try {
       Document patient=requireDocument(hostPatientId);if(!Objects.equals(patient.getString("deptCode"),deptCode)&&!Objects.equals(patient.getString("deptCode2"),deptCode)){out.put("reason","患者不在当前科室");return out;}
       Instant admit=toInstant(patient.get("icuAdmissionTime"));if(admit==null)admit=toInstant(patient.get("admissionTime"));if(admit==null){out.put("reason","缺少入科时间");return out;}
-      String mrn=patient.getString("mrn");if(mrn==null||mrn.isBlank()){out.put("reason","缺少血气关联键");return out;}
       Instant end=admit.plus(java.time.Duration.ofHours(24));String diagnosis=diagnosisTextForIcu08(patient);var diagHits=new ArrayList<String>();for(String kw:List.of("ARDS","急性呼吸窘迫综合征","急性呼吸窘迫","肺损伤","重症肺炎","创伤性湿肺"))if(diagnosis.toLowerCase(java.util.Locale.ROOT).contains(kw.toLowerCase(java.util.Locale.ROOT))&&!diagHits.contains(kw))diagHits.add(kw);
       out.put("admissionTime",admit);out.put("diagnosisMatched",!diagHits.isEmpty());out.put("diagnosisEvidence",diagHits);
       var matches=new ArrayList<Map.Entry<Instant,Double>>();var pidValues=List.of(new ObjectId(hostPatientId),hostPatientId);
-      Document elem=new Document("code",new Document("$in",List.of("param_bg_P/Fratio","param_bg_OI","param_bg_po2","param_bg_FiO2"))).append("valid","valid");
-      Document query=new Document("mrn",mrn).append("eventExe.pid",new Document("$in",pidValues)).append("eventExe.startTime",new Document("$gte",Date.from(admit)).append("$lte",Date.from(end))).append("bedsides",new Document("$elemMatch",elem));
-      for(Document bga:smartcare.getCollection("bGATemp").find(query).projection(new Document("_id",1).append("eventExe.startTime",1).append("bedsides",1)).limit(2000)){
+      Document elem=new Document("code",new Document("$in",List.of("param_bg_P/Fratio","param_bg_OI","param_bg_po2","param_bg_FiO2"))).append("valid",new Document("$in",List.of("valid",true)));
+      // Prefer the local MRN index for a fast join; the reference source also
+      // accepts PID-only matching. Keep that fallback bounded for unindexed stays.
+      Document mrn=patient.getString("mrn")==null?null:new Document("mrn",patient.getString("mrn"));
+      Document query=new Document("eventExe.pid",new Document("$in",pidValues)).append("eventExe.startTime",new Document("$gte",Date.from(admit)).append("$lte",Date.from(end))).append("bedsides",new Document("$elemMatch",elem));
+      if(mrn!=null&&!String.valueOf(mrn.get("mrn")).isBlank())query.putAll(mrn);
+      var gases=smartcare.getCollection("bGATemp").find(query).projection(new Document("_id",1).append("eventExe.startTime",1).append("bedsides",1)).limit(2000);
+      if(mrn==null||String.valueOf(mrn.get("mrn")).isBlank())gases.maxTime(5,java.util.concurrent.TimeUnit.SECONDS);
+      for(Document bga:gases){
         Document event=bga.get("eventExe",Document.class);Instant time=event==null?null:toInstant(event.get("startTime"));Double pf=pfRatio(bga.getList("bedsides",Document.class,List.of()));if(time!=null&&pf!=null&&pf>0)matches.add(Map.entry(time,pf));
       }
       matches.sort(Map.Entry.comparingByKey());out.put("pfSampleCount",matches.size());if(!matches.isEmpty()){double avg=matches.stream().mapToDouble(Map.Entry::getValue).average().orElse(Double.NaN);out.put("pfAverage",Math.round(avg*10d)/10d);out.put("pfFirstTime",matches.get(0).getKey());out.put("pfLastTime",matches.get(matches.size()-1).getKey());}
@@ -159,7 +168,7 @@ public class SmartCareSourceReader {
       out.put("armLabel","invasive".equals(arm)?"有创":"noninvasive".equals(arm)?"无创":"hfnc".equals(arm)?"高流量":"普通氧疗");
       if(!Boolean.TRUE.equals(out.get("diagnosisMatched"))){out.put("status",diagnosis.isBlank()?"unknown":"not_in_cohort");out.put("reason",diagnosis.isBlank()?"诊断文本未取得，无法通过 ICU-08 诊断过滤":"未命中 ICU-08 诊断关键词");return out;}
       out.put("status",candidate?"candidate":complete?"no_observed_trigger":"unknown");out.put("reason",candidate?"符合 ICU-08 入科 24 小时生理路径，待复核":"入科 24 小时生理路径未触发或关键设置缺失");return out;
-    }catch(RuntimeException e){out.put("reason","ICU-08 来源读取失败");return out;}
+    }catch(RuntimeException e){out.put("status","unavailable");out.put("reason","ICU-08 来源读取失败");return out;}
   }
 
   /** Official monthly aggregate and patient detail cache, kept distinct from current-stay candidates. */
@@ -196,7 +205,7 @@ public class SmartCareSourceReader {
     for(Document patient:smartcare.getCollection("patient").find(cohortQuery).projection(new Document("_id",1).append("name",1).append("showBed",1).append("hisBed",1).append("icuAdmissionTime",1).append("icuDischargeTime",1)).sort(new Document("showBed",1).append("hisBed",1).append("_id",1))){
       String id=patient.getObjectId("_id").toHexString();Map<String,Object> evidence;
       try{evidence=icu08AdmissionEvidence(id,deptCode);}catch(RuntimeException failure){sourceErrors++;continue;}
-      String status=String.valueOf(evidence.get("status"));pathCounts.merge(status,1,Integer::sum);if(!"candidate".equals(status))continue;
+      String status=String.valueOf(evidence.get("status"));pathCounts.merge(status,1,Integer::sum);if("unavailable".equals(status)){sourceErrors++;continue;}if(!"candidate".equals(status))continue;
       var row=new LinkedHashMap<String,Object>();String bed=patient.getString("showBed");if(bed==null||bed.isBlank())bed=patient.getString("hisBed");row.put("name",patient.getString("name"));row.put("bed_no",bed);row.put("admit_time",patient.get("icuAdmissionTime"));row.put("pfAverage",evidence.get("pfAverage"));row.put("pfSampleCount",evidence.get("pfSampleCount"));row.put("armLabel",evidence.get("armLabel"));row.put("peep",evidence.get("peep"));row.put("flow",evidence.get("flow"));row.put("diagnosisEvidence",evidence.get("diagnosisEvidence"));denominator.add(row);
       Instant admit=toInstant(patient.get("icuAdmissionTime"));Instant discharge=toInstant(patient.get("icuDischargeTime"));Instant proneFrom=monthStart.isAfter(admit)?monthStart:admit;Instant firstPf=toInstant(evidence.get("pfFirstTime"));if(firstPf!=null&&firstPf.isAfter(proneFrom))proneFrom=firstPf;Instant proneThrough=discharge!=null&&discharge.isBefore(monthEnd)?discharge:monthEnd;
       if(!proneFrom.isAfter(proneThrough)){
@@ -218,8 +227,33 @@ public class SmartCareSourceReader {
   private static boolean uniquePatientIds(List<Map<String,Object>> rows){var ids=new java.util.HashSet<String>();for(var row:rows){Object id=row.containsKey("patient_id")?row.get("patient_id"):row.get("pid_ref");if(id==null||String.valueOf(id).isBlank()||!ids.add(String.valueOf(id).trim()))return false;}return true;}
   private static boolean numeratorSubset(List<Map<String,Object>> denominator,List<Map<String,Object>> numerator){var ids=new java.util.HashSet<String>();for(var row:denominator){Object id=row.containsKey("patient_id")?row.get("patient_id"):row.get("pid_ref");if(id!=null)ids.add(String.valueOf(id).trim());}for(var row:numerator){Object id=row.containsKey("patient_id")?row.get("patient_id"):row.get("pid_ref");if(id==null||!ids.contains(String.valueOf(id).trim()))return false;}return true;}
 
-  private static String diagnosisTextForIcu08(Document d){var out=new StringBuilder();for(String key:List.of("clinicalDiagnosis","diagnosis","admissionDiagnosis","dischargedDiagnosis")){Object v=d.get(key);if(v instanceof String)appendText(out,(String)v);else if(v instanceof List<?>)for(Object x:(List<?>)v)appendText(out,String.valueOf(x));}Object history=d.get("diagnosisHistoryList");if(history instanceof List<?>)for(Object x:(List<?>)history){if(x instanceof Document){Document item=(Document)x;appendText(out,Objects.toString(item.get("diagnosis"),Objects.toString(item.get("name"),"")));}else if(x!=null)appendText(out,String.valueOf(x));}return out.toString();}
-  private static Double pfRatio(List<Document> points){Double pf=null,oi=null,po2=null,fio2=null;for(Document p:points){if(!"valid".equals(p.get("valid")))continue;String code=p.getString("code");if("param_bg_P/Fratio".equals(code)){pf=bloodGasNumber(p);if(pf!=null)return pf;}else if("param_bg_OI".equals(code))oi=parseDouble(p.get("strVal"));else if("param_bg_po2".equals(code))po2=bloodGasNumber(p);else if("param_bg_FiO2".equals(code))fio2=parseDouble(p.get("strVal"));}if(oi!=null)return oi;if(po2!=null&&fio2!=null&&fio2>0){double frac=fio2>1?fio2/100:fio2;return frac>0?po2/frac:null;}return null;}
+  private static String diagnosisTextForIcu08(Document d){var out=new StringBuilder();for(String key:List.of("clinicalDiagnosis","diagnosis","admissionDiagnosis","dischargedDiagnosis")){Object v=d.get(key);if(v instanceof String)appendText(out,(String)v);else if(v instanceof List<?>)for(Object x:(List<?>)v)appendText(out,String.valueOf(x));}Object history=d.get("diagnosisHistoryList");if(history instanceof List<?>)for(Object x:(List<?>)history){if(x instanceof Document){Document item=(Document)x;appendText(out,Objects.toString(item.get("diagnosis"),Objects.toString(item.get("name"),"")));}else if(x!=null)appendText(out,String.valueOf(x));}return org.icu.sepsis.domain.InfectionText.limitClauses(out.toString(),org.icu.sepsis.domain.InfectionText.DIAGNOSIS_CLAUSE_LIMIT);}
+  static Double pfRatio(List<Document> points){
+    Double oi=null,po2=null,fio2=null;
+    for(Document point:points){
+      if(!isValidBloodGas(point.get("valid")))continue;
+      String code=point.getString("code");
+      if("param_bg_P/Fratio".equals(code))return icu08Number(point,false);
+      if("param_bg_OI".equals(code))oi=icu08Number(point,true);
+      else if("param_bg_po2".equals(code))po2=icu08Number(point,false);
+      else if("param_bg_FiO2".equals(code))fio2=icu08Number(point,true);
+    }
+    if(oi!=null)return oi;
+    if(po2!=null&&fio2!=null&&fio2>0){double fraction=fio2>1?fio2/100:fio2;return fraction>0?po2/fraction:null;}
+    return null;
+  }
+  private static boolean isValidBloodGas(Object value){return Boolean.TRUE.equals(value)||"valid".equalsIgnoreCase(String.valueOf(value));}
+  /** Mirrors icu-quality-dashboard _num_from_item (fVal first except OI/FiO2). */
+  private static Double icu08Number(Document point,boolean preferString){
+    Object first=point.get(preferString?"strVal":"fVal"),second=point.get(preferString?"fVal":"strVal");
+    Double value=icu08Scalar(first);return value!=null?value:icu08Scalar(second);
+  }
+  private static Double icu08Scalar(Object raw){
+    if(raw==null)return null;
+    if(raw instanceof Number)return parseDouble(raw);
+    String normalized=String.valueOf(raw).replace("%","").replace("L/min","").replace("l/min","").trim();
+    return parseDouble(normalized);
+  }
   private static String stripUnit(String raw){return raw.replace("cmH2O","").replace("cmH₂O","").replace("cmh2o","").replace("L/min","").replace("l/min","").trim();}
   private static String icu08Arm(String route){if(route==null||route.isBlank())return "unknown";Map<String,String> modes=Map.ofEntries(Map.entry("管辅","invasive"),Map.entry("切辅","invasive"),Map.entry("有创","invasive"),Map.entry("无创呼吸机","noninvasive"),Map.entry("无创高频","noninvasive"),Map.entry("无创","noninvasive"),Map.entry("高流量","hfnc"),Map.entry("管高","hfnc"),Map.entry("切高","hfnc"),Map.entry("管氧","invasive"),Map.entry("切氧","invasive"),Map.entry("管文","invasive"),Map.entry("切文","invasive"),Map.entry("T管","invasive"),Map.entry("带管自主","invasive"),Map.entry("高频","invasive"),Map.entry("无","none"),Map.entry("自主呼吸","none"),Map.entry("鼻导管","none"),Map.entry("鼻塞","none"),Map.entry("面罩","none"),Map.entry("鼻罩","none"),Map.entry("箱氧","none"),Map.entry("储氧面罩","none"),Map.entry("储氧","none"),Map.entry("面罩吸氧","none"),Map.entry("鼻氧","none"),Map.entry("鼻管辅","none"),Map.entry("低流量","none"),Map.entry("低流量用氧","none"),Map.entry("低流量箱氧","none"),Map.entry("未吸氧","none"),Map.entry("拒绝","none"),Map.entry("拒绝吸氧","none"),Map.entry("暂停吸氧","none"),Map.entry("文丘里","none"),Map.entry("球囊","none"),Map.entry("呼吸球囊","none"),Map.entry("球囊通气","none"),Map.entry("简易呼吸器","none"),Map.entry("家用呼吸机","none"),Map.entry("家用","none"),Map.entry("鼻","none"));String normalized=route.replace('、',',').replace('，',',').replace('/',',').replace('+',',').replace(' ',',').replaceAll(",+",",");int tier=0,recognized=0;String best="none";for(String part:normalized.split(",")){String token=part.trim();if(token.isEmpty())continue;try{Double.parseDouble(token);continue;}catch(NumberFormatException ignored){}String mode=modes.get(token);if(mode==null)continue;recognized++;int current="invasive".equals(mode)?3:"noninvasive".equals(mode)?2:"hfnc".equals(mode)?1:0;if(current>tier){tier=current;best=mode;}}return recognized==0?"unknown":best;}
 
@@ -239,6 +273,12 @@ public class SmartCareSourceReader {
     if (hostPatientId == null || !OBJECT_ID.matcher(hostPatientId).matches())
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PATIENT_ID", "患者 id 需为 24 位十六进制");
     return hostPatientId;
+  }
+
+  /** SmartCare bedside/score records use both ObjectId and string patient IDs. */
+  private static List<Object> sourcePidValues(String hostPatientId) {
+    String id=requireId(hostPatientId);
+    return List.of(new ObjectId(id),id);
   }
 
   public List<Observation> observations(
@@ -267,7 +307,7 @@ public class SmartCareSourceReader {
     Query q =
         Query.query(
                 Criteria.where("pid")
-                    .is(hostPatientId)
+                    .in(sourcePidValues(hostPatientId))
                     .and("code")
                     .in(codes)
                     .and("valid")
@@ -319,7 +359,7 @@ public class SmartCareSourceReader {
     if (mrn == null || mrn.isBlank()) return List.of();
     List<Observation> rows = new ArrayList<>();
     try {
-      Document match = new Document("code",new Document("$in",List.of("param_bg_P/Fratio","param_bg_Lac"))).append("valid","valid").append("time",new Document("$gte",Date.from(from)).append("$lte",Date.from(asOf)));
+      Document match = new Document("code",new Document("$in",List.of("param_bg_P/Fratio","param_bg_Lac"))).append("valid",new Document("$in",List.of("valid",true))).append("time",new Document("$gte",Date.from(from)).append("$lte",Date.from(asOf)));
       Query query=new org.springframework.data.mongodb.core.query.BasicQuery(new Document("mrn",mrn).append("bedsides",new Document("$elemMatch",match))).limit(200);
       query.fields().include("bedsides");
       for(Document d:smartcare.find(query,Document.class,"bGATemp")) {
@@ -330,7 +370,7 @@ public class SmartCareSourceReader {
           Document b = (Document) o;
           String code=b.getString("code");boolean lactate="param_bg_Lac".equals(code);
           if (!lactate&&!"param_bg_P/Fratio".equals(code)) continue;
-          if (!"valid".equals(b.get("valid"))) continue;
+          if (!isValidBloodGas(b.get("valid"))) continue;
           Instant t = toInstant(b.get("time"));
           Double v = bloodGasNumber(b);
           if (t == null || v == null || !Double.isFinite(v) || t.isBefore(from)||t.isAfter(asOf)) continue;
@@ -393,7 +433,8 @@ public class SmartCareSourceReader {
           .include("unit")
           .include("authTime")
           .include("resultStatus");
-      for (Document d : dataCenter.find(q, Document.class, "VI_ICU_EXAM_ITEM")) {
+      for (String collection : LAB_DETAIL_COLLECTIONS)
+      for (Document d : dataCenter.find(q, Document.class, collection)) {
         String itemCode = d.getString("itemCode");
         String parameter = itemCode == null ? null : LAB_ITEM_TO_PARAMETER.get(itemCode);
         if (parameter == null) continue;
@@ -411,7 +452,7 @@ public class SmartCareSourceReader {
                 d.getString("unit"),
                 event,
                 null,
-                "DataCenter.VI_ICU_EXAM_ITEM",
+                "DataCenter." + collection,
                 String.valueOf(d.get("_id")));
         o.sourceParameterCode = itemCode;
         o.timeBasis = "reported";
@@ -461,7 +502,8 @@ public class SmartCareSourceReader {
     q.fields().include("itemCode").include("result").include("unit").include("authTime")
         .include("resultStatus").include("almFlag").include("seriousFlag");
     List<Observation> rows = new ArrayList<>();
-    for (Document d : dataCenter.find(q, Document.class, "VI_ICU_EXAM_ITEM")) {
+    for (String collection : LAB_DETAIL_COLLECTIONS)
+    for (Document d : dataCenter.find(q, Document.class, collection)) {
       String itemCode = d.getString("itemCode");
       if (itemCode == null || !LACTATE_ITEM.matcher(itemCode).matches()) continue;
       Double value = parseDouble(d.get("result"));
@@ -471,7 +513,7 @@ public class SmartCareSourceReader {
       String unit = d.getString("unit");
       // Unknown unit stays unknown; never manufacture mmol/L.
       Observation o = observation(hostPatientId, null, department, "LACTATE", value, unit,
-          event, null, "DataCenter.VI_ICU_EXAM_ITEM", String.valueOf(d.get("_id")));
+          event, null, "DataCenter." + collection, String.valueOf(d.get("_id")));
       o.sourceParameterCode = itemCode;
       o.timeBasis = "reported";
       o.reportedAt = event;
@@ -490,7 +532,7 @@ public class SmartCareSourceReader {
     Query q =
         Query.query(
                 Criteria.where("pid")
-                    .is(hostPatientId)
+                    .in(sourcePidValues(hostPatientId))
                     .and("scoreType")
                     .in("gcsScore", "sofa", "apacheII")
                     .and("valid")

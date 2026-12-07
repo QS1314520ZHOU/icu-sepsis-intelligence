@@ -27,6 +27,37 @@
 @media(max-width:1200px){.icu-embed .workspace-main .sx-overview .sx-vitals{grid-template-columns:repeat(4,minmax(0,1fr))}.icu-embed .icu-tabs>.icu-viewas{margin-left:auto}}
 @media(max-width:600px){.icu-embed .workspace-main .sx-overview .sx-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}.bundle-workspace .i5-review-summary dl{grid-template-columns:78px minmax(0,1fr)}}
 
+/* ICU workstation finish: one quiet canvas, compact evidence, colour only for state. */
+.icu-embed{--clinical-blue:#315f9d;--clinical-blue-soft:#edf3f8;--clinical-ink:#263544;--clinical-muted:#687583;--clinical-line:#d9e0e6;--clinical-canvas:#f5f7f8;--clinical-surface:#fff;background:var(--clinical-canvas);color:var(--clinical-ink);font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;line-height:1.48}
+.icu-embed .icu-patient-context{box-shadow:none;border-bottom:1px solid var(--clinical-line)}
+.icu-embed .icu-patient-bar{min-height:44px;padding:7px 16px}
+.icu-embed .icu-patient-left .name{font-size:15px;font-weight:600;color:#263544}
+.icu-embed .bed-badge{background:#315f9d;border-radius:2px}
+.icu-embed .icu-tabs{gap:0;padding:0 12px;border-bottom-color:var(--clinical-line)}
+.icu-embed .icu-tabs button{min-height:39px;padding:8px 13px;border-radius:0;font-size:13px}
+.icu-embed .icu-tabs button.active{background:#fff;color:#244f81;border-bottom-width:2px}
+.icu-embed .icu-body{padding:12px 16px 20px}
+.icu-embed button,.icu-embed .button{border-radius:2px;box-shadow:none;transition:background-color .12s,border-color .12s}
+.icu-embed button.primary,.icu-embed .button.primary{background:#315f9d;border-color:#315f9d}
+.icu-embed .sx-workbench-bar{border-bottom-color:var(--clinical-line);margin-bottom:8px}
+.icu-embed .sx-head{border-radius:2px;background:#fff;padding:12px 14px;min-height:0;margin-bottom:10px}
+.icu-embed .sx-head h1{font-size:18px;line-height:1.4}
+.icu-embed .sx-head[data-level=abnormal]{background:#fffdf8}
+.icu-embed .sx-head[data-level=critical]{background:#fffafa}
+.icu-embed .sx-head .sx-chip{border-radius:2px}
+.icu-embed .sx-vitals{border-radius:2px;box-shadow:none}
+.icu-embed .sx-overview .sx-tile{min-height:108px}
+.icu-embed .sx-overview .sx-tile-value b{font-size:27px;font-weight:600;letter-spacing:0;color:#263d4c}
+.icu-embed .sx-overview .sx-tile-name{color:#536574}
+.icu-embed .sx-overview .sx-grid .review-card{border:0;border-top:1px solid var(--clinical-line);border-radius:0;padding:14px 0;margin-bottom:6px;background:transparent}
+.icu-embed .sx-overview .sx-grid .review-card-title{padding-bottom:8px;border-bottom:1px solid #e6ebef}
+.icu-embed .sx-overview .sx-grid .review-card-title h2{color:#344b60;font-size:14px}
+.icu-embed .sx-overview .sx-grid .sx-table th,.icu-embed .sx-overview .sx-grid .sx-table td{border-bottom:1px solid #e6ebef}
+.icu-embed .sx-organ,.icu-embed .sx-organ .review-card{border-radius:0;box-shadow:none}
+.icu-embed .sx-ai-workspace>.review-card{border-radius:2px;box-shadow:none}
+.icu-embed .workspace-assistant{border-radius:0;box-shadow:none}
+@media(max-width:600px){.icu-embed .icu-body{padding:9px}.icu-embed .icu-tabs button{padding:8px 9px}.icu-embed .sx-overview .sx-tile{min-height:100px}}
+
 /* Visual pathway and measured charts; unknown states remain explicit. */
 .sx-warning-basis{font-size:11px;color:#7a89a0;margin-top:5px}.sx-warning-basis summary{cursor:pointer}.sx-warning-legend{display:block;font-size:10px}.sx-warning-legend summary{cursor:pointer;width:fit-content}.sx-warning-legend span{margin:4px 10px 4px 0}.sx-warning-legend:not([open]){padding:0;margin:3px 0}
 .i5-axis{display:flex;justify-content:space-between;position:relative;margin:20px 10px 26px;padding-top:12px}.i5-axis:before{content:'';height:2px;background:#cad8f1;position:absolute;left:0;right:0;top:3px}.i5-axis>span{position:relative;display:flex;flex-direction:column;gap:4px;color:#46679c;font-size:12px}.i5-axis>span:before{content:'';position:absolute;top:-12px;left:3px;width:8px;height:8px;border:2px solid #456bcc;border-radius:50%;background:white}.i5-axis small{font-size:10px;color:#8290a5}.bundle-workspace .i5-acts{position:relative}.bundle-workspace .i5-acts:before{content:'';position:absolute;left:12px;top:22px;bottom:35px;width:2px;background:#dce5f5}.bundle-workspace .i5-acts li>i{position:relative;z-index:1}

@@ -34,6 +34,7 @@ class ScreeningAlertServiceTest {
   @Test void vasopressorAloneIsShock() {
     assertEquals(ScreeningAlertService.SHOCK, ScreeningAlertService.fromReview(review(true, NO)).get(0).kind);
   }
+  @Test void recordedSepticShockDiagnosisCreatesReviewAlertWithoutClaimingPhysiologicConfirmation(){var r=review(false,NO);r.put("recordedDiagnosis",Map.of("text","脓毒性休克","use","source_record_only"));var hits=ScreeningAlertService.fromReview(r);assertEquals(1,hits.size());assertEquals(ScreeningAlertService.SHOCK,hits.get(0).kind);assertTrue(hits.get(0).reason.contains("已记录脓毒性休克"));assertTrue(hits.get(0).reason.contains("不单独确认"));}
   @Test void lactateWithoutHypotensionIsNotShock() {
     assertTrue(ScreeningAlertService.fromReview(review(false, NO, f("LACTATE", "乳酸", 3.1))).isEmpty());
   }

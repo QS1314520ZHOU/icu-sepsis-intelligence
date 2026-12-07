@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Read-only department batch screening. The department comes from the authenticated grant/config, never a request parameter. */
 @RestController
 @RequestMapping("/api/v1/department-screening")
-@PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
+@PreAuthorize("hasAnyRole('DOCTOR','QUALITY','NURSE')")
 public class DepartmentScreeningController {
   private final Store store;
   private final DeteriorationService deterioration;

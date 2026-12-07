@@ -8,9 +8,8 @@ import { Api, errorMessage } from '../api';
   imports: [FormsModule, CommonModule],
   template: `<main class="login">
     <div class="brandmark">ICU</div>
-    <p class="eyebrow">SEPSIS INTELLIGENCE · DEVELOPMENT</p>
+    <p class="eyebrow">SEPSIS INTELLIGENCE</p>
     <h1>重症临床风险工作台</h1>
-    <p class="muted">本版本仅用于模拟数据的软件验证，不可用于真实临床决策。</p>
     <form (ngSubmit)="login()">
       <label
         >角色账号<input
@@ -31,7 +30,6 @@ import { Api, errorMessage } from '../api';
       </button>
     </form>
     <p class="error" role="alert" *ngIf="error">{{ error }}</p>
-    <p class="muted small">账号权限由后端校验 · 密码从部署环境配置 · 不存储到浏览器</p>
   </main>`,
 })
 export class Login {

@@ -17,7 +17,6 @@ import { AiBrief } from '../ai-assist';
       <div>
         <p class="eyebrow">ALERT REVIEW CENTER</p>
         <h1>预警处置中心</h1>
-        <p class="muted">床旁筛查或 ICU-05 门控判定为“疑似休克”或“感染 + 异常”时自动生成；确认表示复核筛查结果，不代表确诊。</p>
       </div>
       <button (click)="load()" [disabled]="busy">刷新</button>
     </div>
@@ -109,7 +108,7 @@ import { AiBrief } from '../ai-assist';
           <label
             >处置动作<select name="action" [(ngModel)]="action">
               <option *ngIf="selected.status !== 'confirmed'" value="confirm">
-                {{ selected.simulated ? '确认筛查并创建演示复评任务' : '确认筛查（已复核）' }}
+                {{ selected.simulated ? '确认筛查并创建复评任务' : '确认筛查（已复核）' }}
               </option>
               <option *ngIf="selected.status !== 'confirmed'" value="reject">驳回（未确认误报）</option>
               <option value="false_positive">确认误报（已复核原始依据）</option>

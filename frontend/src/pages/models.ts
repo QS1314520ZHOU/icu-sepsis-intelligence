@@ -9,7 +9,6 @@ import { text } from '../presentation';
       <div>
         <p class="eyebrow">MODEL SAFETY & AVAILABILITY</p>
         <h1>模型与运行状态</h1>
-        <p class="muted">能加载模型不代表具备临床预测能力。</p>
       </div>
       <button (click)="load()">刷新状态</button>
     </div>
@@ -30,10 +29,6 @@ import { text } from '../presentation';
         <dt>允许临床使用</dt>
         <dd>否</dd>
       </dl>
-      <div class="notice">
-        没有权重或验证数据时，不生成准确率、AUROC、校准曲线或风险百分比。规则筛查与预警、Bundle
-        工作流可以独立运行。
-      </div>
     </section>`,
 })
 export class Models implements OnInit {

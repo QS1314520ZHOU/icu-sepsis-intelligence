@@ -1,7 +1,7 @@
 {
  "docId": "icu05-rules",
- "title": "ICU-05 感染性休克 Bundle 判定规则（科室主任 v3）",
- "source": "本科室 ICU-05 感染性休克 Bundle 自动判定需求文档 v3（icu-quality-dashboard）",
+ "title": "ICU-05 感染性休克 Bundle 判定规则 v3",
+ "source": "ICU-05 感染性休克 Bundle 判定规则 v3",
  "version": "v3",
  "note": "本院质控口径；为自动判定规则，不是诊断标准。",
  "chunks": [

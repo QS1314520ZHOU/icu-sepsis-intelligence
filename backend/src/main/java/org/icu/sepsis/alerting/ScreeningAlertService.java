@@ -105,6 +105,12 @@ public class ScreeningAlertService {
       if (lac != null && map != null) why.add("乳酸 " + fmt(lac.get("value")) + " mmol/L 且 " + map.get("label") + " " + fmt(map.get("value")) + " mmHg");
       out.add(new Hit(SHOCK, "critical", "床旁筛查疑似休克：" + String.join("；", why) + "（本地候选须 K1 且 K2；K1 或 K2 仅疑似预警）", "bedside"));
     }
+    Object diagnosisRaw=review.get("recordedDiagnosis");
+    Object diagnosisText=diagnosisRaw instanceof Map?((Map<?,?>)diagnosisRaw).get("text"):diagnosisRaw;
+    // 与感染线索一致：只读取诊断列表前 5 条，历史/次要诊断不触发休克提示。
+    String diagnosis= org.icu.sepsis.domain.InfectionText.limitClauses(diagnosisText==null?"":String.valueOf(diagnosisText), org.icu.sepsis.domain.InfectionText.DIAGNOSIS_CLAUSE_LIMIT);
+    if(diagnosis.matches("(?is).*(脓毒性休克|感染性休克|septic\\s+shock).*" ) && out.stream().noneMatch(h->SHOCK.equals(h.kind)))
+      out.add(new Hit(SHOCK,"critical","病历已记录脓毒性休克；请立即床旁复核。当前生理证据不足，诊断文本不单独确认休克。","recorded_diagnosis"));
     String clue = String.valueOf(review.getOrDefault("infectionClue", ""));
     if (clue.contains("含感染") && !findings.isEmpty()) {
       List<String> items = new ArrayList<>();

@@ -277,7 +277,7 @@ async function check(name, fn) {
     async () => {
       await page.getByRole("link", { name: "质控分析", exact: true }).click();
       await page
-        .getByRole("heading", { name: "指标可追溯口径", exact: true })
+        .getByRole("heading", { name: "统计明细", exact: true })
         .waitFor();
       const to = new Date(),
         from = new Date(to.getTime() - 86400000);

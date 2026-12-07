@@ -32,6 +32,14 @@ class ClinicalReviewTest {
   @Test void futureIngestDoesNotLeakIntoReview(){Observation o=obs("MAP",58,"mmHg",now);o.ingestTime=now.plusSeconds(1);assertTrue(((List<?>)run(List.of(o)).get("findings")).isEmpty());}
   @Test void conflictingSameTimeReadingsDoNotPickRandomValue(){Map<String,Object> r=run(List.of(obs("MAP",58,"mmHg",now),obs("MAP",78,"mmHg",now)));assertTrue(((List<?>)r.get("findings")).isEmpty());assertTrue(((List<?>)r.get("missingFeatures")).contains("MAP"));}
   @Test void negativeAndHistoricalDiagnosisAreNotPositiveClues(){assertFalse(SepsisClinicalRules.infectionText("排除肺炎，无感染证据"));assertFalse(SepsisClinicalRules.infectionText("既往肺炎"));assertTrue(SepsisClinicalRules.infectionText("肺炎待排"));assertTrue(SepsisClinicalRules.infectionText("不能排除感染"));}
+  @Test void onlyFirstFiveDiagnosisClausesAreMatched(){
+    assertFalse(SepsisClinicalRules.infectionText("术后状态，慢性胃炎，高血压，糖尿病，贫血，肺炎"),"第6条诊断不参与匹配");
+    assertTrue(SepsisClinicalRules.infectionText("术后状态，慢性胃炎，高血压，糖尿病，肺炎"),"前5条内命中即算线索");
+    assertTrue(SepsisClinicalRules.infectionText("术后状态，，慢性胃炎，高血压，糖尿病，肺炎"),"连续分隔符产生的空条款不占名额");
+    assertEquals("术后状态；慢性胃炎；高血压；糖尿病；肺炎", org.icu.sepsis.domain.InfectionText.limitClauses("术后状态，慢性胃炎，高血压，糖尿病，肺炎，贫血",5));
+    assertEquals("术后状态；高血压；糖尿病；肺炎；贫血", org.icu.sepsis.domain.InfectionText.limitClauses("术后状态，，高血压，糖尿病，肺炎，贫血，感染",5));
+    assertEquals("肺炎|脓毒症", org.icu.sepsis.domain.InfectionText.limitClauses("肺炎|脓毒症",5));
+  }
   @Test void eventTimingRequiresAnchorAndDeadline(){assertEquals("unknown",BundleModels.eventStatus(now,null,now.plusSeconds(3600)));assertEquals("recorded_late",BundleModels.eventStatus(now.plusSeconds(3601),now,now.plusSeconds(3600)));assertEquals("before_anchor",BundleModels.eventStatus(now.minusSeconds(1),now,now.plusSeconds(3600)));assertEquals("recorded_in_window",BundleModels.eventStatus(now.plusSeconds(3600),now,now.plusSeconds(3600)));}
   @Test void noHardCodedCompletedReassessmentOrTreatmentTargets(){Map<String,Object> r=run(List.of(obs("LACTATE",1.5,"mmol/L",now)));String checklist=r.get("checklist").toString();assertTrue(checklist.contains("REASSESS"));assertFalse(checklist.contains("status=completed"));assertFalse(checklist.contains("1500"));assertFalse(r.containsKey("bundle"));}
 

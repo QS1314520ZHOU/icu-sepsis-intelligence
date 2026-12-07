@@ -13,7 +13,7 @@ import { WardBoard } from '../ward-board';
       <div>
         <p class="eyebrow">QUALITY & TRACEABILITY</p>
         <h1>质控分析</h1>
-        <p class="muted">最近 24 小时 · 按任务触发时间归属 · 演示任务口径</p>
+        <p class="muted">最近 24 小时 · 按任务触发时间归属</p>
       </div>
       <button (click)="load()">刷新统计</button>
     </div>
@@ -131,29 +131,8 @@ import { WardBoard } from '../ward-board';
               </tbody>
             </table>
           </div>
-          <p class="muted small">
-            可点击“按时完成 / 超时完成”查看同窗口任务，避免图表与明细口径不一致。
-          </p>
         </section>
-      </div>
-      <section class="card">
-        <h2>指标可追溯口径</h2>
-        <p>{{ q.definition }}</p>
-        <dl>
-          <dt>全部任务</dt>
-          <dd>{{ q.totalTasks }}</dd>
-          <dt>未完成的适用任务</dt>
-          <dd>{{ q.notCompleted }}</dd>
-          <dt>数据缺失</dt>
-          <dd>{{ q.dataMissing }}</dd>
-          <dt>触发前完成</dt>
-          <dd>{{ q.completedBefore }}</dd>
-          <dt>经审核不适用 / 禁忌</dt>
-          <dd>{{ q.excluded }}</dd>
-        </dl>
-        <a routerLink="/bundles" class="button">查看任务明细 →</a>
-        <p class="muted small">统计卡片将携带相同时间窗与分子/分母口径进入任务明细。</p>
-      </section></ng-container
+      </div></ng-container
     >`,
 })
 export class QualityPage implements OnInit {

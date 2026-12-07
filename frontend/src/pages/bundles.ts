@@ -13,11 +13,9 @@ import { text } from '../presentation';
       <div>
         <p class="eyebrow">BUNDLE WORKFLOW</p>
         <h1>Bundle 任务工作台</h1>
-        <p class="muted">适用性、执行、目标与临床审核分开记录。</p>
       </div>
       <button (click)="load()" [disabled]="busy">刷新</button>
     </div>
-    <details class="workflow-rules"><summary><ui-icon name="info"/>任务规则</summary><p>当前只启用“临床复评”模拟任务。60分钟是软件演示参数，不是已批准的治疗 Bundle 时限。</p></details>
     <p class="error" role="alert" *ngIf="error">{{ error }}</p>
     <section class="card">
       <div class="work-empty" *ngIf="!tasks.length && !busy && !error"><ui-icon name="clipboard"/><strong>暂无待处理任务</strong><span>确认预警后建立的复评任务显示在这里</span></div>

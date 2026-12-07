@@ -32,7 +32,9 @@ public class HostGrantRegistry {
     String role = "doctor".equalsIgnoreCase(hostRole) ? "DOCTOR"
         : "quality".equalsIgnoreCase(hostRole) ? "QUALITY" : "NURSE";
     g.authorities = new ArrayList<>(List.of(new SimpleGrantedAuthority("ROLE_" + role)));
-    g.departmentReadAllowed = "DOCTOR".equals(role) || "QUALITY".equals(role);
+    // The department batch is read-only. Host nurses may screen the visible ICU roster;
+    // clinical write endpoints remain separately protected by doctor-only rules.
+    g.departmentReadAllowed = true;
     g.patientId = patient.id;
     g.encounterId = patient.encounterId;
     g.department = patient.department;

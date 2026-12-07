@@ -4,10 +4,10 @@ import {SpecialtyPanel,SpecialtyPacket} from './specialty-panel';
 import {Component,Input,Output,EventEmitter,OnChanges,OnDestroy,inject} from '@angular/core';
 import {BODY_MAP_CORE,BODY_MAP_GUIDES,BODY_MAP_REGIONS,BODY_MAP_SILHOUETTE,BODY_MAP_SILHOUETTE_TRANSFORM,organMapVisualState} from './organ-body-map';
 import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {Api,errorMessage} from './api';
-interface Point {value:number;unit:string|null;time:string;code?:string;}
+interface Point {value:number;unit:string|null;time:string;code?:string;currentEvidence?:boolean;qualityStatus?:string;clinicalUse?:string;encounterLinkStatus?:string;ageHours?:number;}
 interface Lab {reviewId?:string|null;sourceRecordId:string;parameterCode:string;fingerprint:string;value:number;unit:string|null;reportedAt:string;observedAt:string|null;reviewed:boolean;reviewer?:string;reviewedAt?:string;reviewReason?:string;reviewState?:string;}
 interface Result {specialty?:SpecialtyPacket;specialtyError?:string;schemaVersion:number;patientId:string;encounterId:string;summary:string;affectedSystems:number;
- organs:{key:string;label:string;status:string;detail:string;evidence:unknown[]}[];
+ organs:{key:string;label:string;status:string;detail:string;evidence:unknown[];latestEvidence?:Point[]}[];
  aki:{combined?:{status:string;detail:string};status:string;detail:string;latest?:Point;comparison?:Point;peak?:Point;series?:Point[];candidateEvents?:unknown[];historicalCandidate?:boolean;comparisonBasis?:string;urineReason:string;excludedMeasurements:number;urine?:{detail:string;stageReference:number|null;windows:{hours:number;coveredHours:number;status:string;reason?:string;totalMl?:number;mlKgHour?:number}[]}};
  respiratory?:{points:Point[];unconfirmedPoints?:Point[];detail:string;sfRatio:number|null;missing:string[]};neurologic?:{rass:Point|null;detail:string};labEvidence?:Lab[];labReviewStatus?:string;}
 @Component({selector:'deterioration-panel',standalone:true,imports:[CommonModule,FormsModule,SpecialtyPanel],styleUrl:'./deterioration-panel.css',template:`
@@ -26,9 +26,9 @@ interface Result {specialty?:SpecialtyPacket;specialtyError?:string;schemaVersio
      <title>{{organ.label}} · {{statusText(organ.status)}}</title>
     </g>
    </svg>
-   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small>{{o.evidence.length}}项观测</small></button></div>
+   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small *ngIf="o.evidence.length">{{o.evidence.length}}项有效当前依据</small><small *ngIf="!o.evidence.length && o.latestEvidence?.length">无有效当前依据 · 有最新记录</small><small *ngIf="!o.evidence.length && !o.latestEvidence?.length">无可用观测</small></button></div>
   </div>
-  <div class="organ-detail" *ngIf="selectedDetail as o"><b>{{o.label}}</b><p>{{o.detail}}</p></div>
+  <div class="organ-detail" *ngIf="selectedDetail as o"><b>{{o.label}}</b><p>{{o.detail}}</p><div class="context-points historical" *ngIf="o.latestEvidence?.length"><span *ngFor="let p of o.latestEvidence"><b>最新 {{metric(p.code)}} {{p.value}} {{p.unit}}</b> · {{p.time | date:'yyyy-MM-dd HH:mm'}} · {{p.currentEvidence?'纳入当前判断':p.qualityStatus!=='valid'?'质量待核验':'超出当前时限，未纳入判断'}}</span></div></div>
   @if(selected==='respiratory' && d.respiratory;as r){<div class="context-points"><span *ngFor="let p of r.points"><b>{{metric(p.code)}} {{p.value}}</b> {{p.unit}} · {{p.time | date:'MM-dd HH:mm'}}</span><span *ngFor="let p of r.unconfirmedPoints">{{metric(p.code)}} {{p.value}} · {{p.unit || '单位待核对'}} · {{p.time | date:'MM-dd HH:mm'}} · 未纳入判断</span><span *ngIf="r.sfRatio!==null">S/F {{r.sfRatio | number:'1.0-1'}}</span></div><p>{{r.detail}}</p>}
   @if(selected==='neurologic' && d.neurologic;as n){<p *ngIf="n.rass">RASS {{n.rass.value}} · {{n.rass.time | date:'MM-dd HH:mm'}}</p><p>{{n.detail}}</p>}
   <details><summary>AKI 肾脏复核 · {{renalLabel}}</summary>
@@ -51,7 +51,7 @@ export class DeteriorationPanel implements OnChanges,OnDestroy {
  get renalLabel(){const a=this.data?.aki;const status=a?.combined?.status;return status==='candidate'||(!status&&a?.status==='candidate')?'候选触发':status==='prior_candidate'||a?.historicalCandidate?'此前候选需复核':status==='no_observed_trigger'?'当前窗口未触发':!status&&a?.status==='not_triggered'?'末次未触发':'资料不足';}
  get canReview(){return this.api.has('DOCTOR')&&!this.api.nurseView;}
  get selectedDetail(){return this.data?.organs.find(o=>o.key===this.selected) || this.data?.organs[0] || null;}
- metric(code?:string){return ({CREA:'肌酐',PLT:'血小板',TBIL:'总胆红素',FIO2:'吸入氧浓度',SPO2:'SpO₂',RR:'呼吸频率',PEEP_TOTAL:'总PEEP',PEEP_SET:'PEEP设置值',PEEP_MEASURED:'PEEP测量值',PF_RATIO:'氧合指数P/F'} as Record<string,string>)[code || ''] || code;}
+ metric(code?:string){return ({CREA:'肌酐',PLT:'血小板',TBIL:'总胆红素',FIO2:'吸入氧浓度',SPO2:'SpO₂',RR:'呼吸频率',PEEP_TOTAL:'总PEEP',PEEP_SET:'PEEP设置值',PEEP_MEASURED:'PEEP测量值',PF_RATIO:'氧合指数P/F',URINE_OUTPUT:'尿量',GCS:'意识评分',RASS:'镇静评分'} as Record<string,string>)[code || ''] || code;}
  statusText(status:string){return status==='review_required'?'需复核':status==='no_observed_trigger'?'未触发':'资料不足';}
  organMapVisualState=organMapVisualState;
  bodyPath=BODY_MAP_SILHOUETTE;bodyCore=BODY_MAP_CORE;bodyTransform=BODY_MAP_SILHOUETTE_TRANSFORM;bodyGuides=BODY_MAP_GUIDES;

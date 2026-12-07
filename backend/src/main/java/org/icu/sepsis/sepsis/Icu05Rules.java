@@ -17,7 +17,7 @@ public final class Icu05Rules {
   private Icu05Rules() {}
 
   public static final String RULE_VERSION = "ICU-05 v3-local-k1-max-20261106";
-  public static final String RULE_SOURCE = "科室主任 ICU-05 感染性休克 Bundle 判定规则（需求文档 v3）";
+  public static final String RULE_SOURCE = "ICU-05 感染性休克 Bundle 判定规则 v3";
   static final Duration GATE_BEFORE = Duration.ofHours(24);
   static final Duration GATE_AFTER = Duration.ofHours(6);
   static final double FLUID_THRESHOLD_ML = 1500;
@@ -456,8 +456,39 @@ public final class Icu05Rules {
     return w;
   }
 
+  /**
+   * 时窗内乳酸与血压均正常时补液项默认完成（2026-12 主任规则）：取时窗内最新有效乳酸
+   * &lt;2 mmol/L 且最新有效 MAP &gt;65 mmHg（与 C1 的“MAP ≤65 触发”边界互斥）。
+   * 乳酸或血压来源读取失败/截断时不默认完成——失败可能留下部分已读点，与 C1/A1 的
+   * SOURCE_ERROR 约定保持一致；缺任一数值、乳酸单位未确认或最新时点同刻冲突同样不默认完成。
+   */
+  static boolean fluidDefaultMet(Evidence e, Instant from, Instant to) {
+    if (lactateFailed(e) || e.failed.contains("bedside")) return false;
+    Point lac = latestStable(within(validLactate(e.lactate), from, to));
+    Point map = latestStable(within(e.map, from, to));
+    return lac != null && map != null && lac.value < LACTATE_HIGH && map.value > MAP_LOW;
+  }
+
+  /** 最后一条有限值记录；仅当最新时刻本身数值冲突时返回 null（更早的冲突不影响）。 */
+  private static Point latestStable(List<Point> pts) {
+    Point latest = null;
+    for (int i = pts.size() - 1; i >= 0; i--) {
+      Point p = pts.get(i);
+      if (p == null || !Double.isFinite(p.value)) continue;
+      if (latest == null) latest = p;
+      else if (p.time.equals(latest.time)) {
+        if (Double.compare(p.value, latest.value) != 0) return null;
+      } else break;
+    }
+    return latest;
+  }
+
   static Map<String, Object> fluid(Evidence e, int hours, Instant t0, Instant limit, boolean drugFail) {
-    if (drugFail) return item("C3", hours == 1 ? "1h 内开始补液" : "补液 ≥1500 ml", null, null, "", "SOURCE_ERROR");
+    String label = hours == 1 ? "1h 内开始补液" : "补液 ≥1500 ml";
+    if (fluidDefaultMet(e, t0, limit)) {
+      return item("C3", label, Boolean.TRUE, null, "时窗内乳酸<2且MAP>65，默认完成", null);
+    }
+    if (drugFail) return item("C3", label, null, null, "", "SOURCE_ERROR");
     double sum = 0; boolean incomplete = false; Instant firstTime = null; int count = 0;
     for (Drug d : e.drugs) {
       if (d.start == null || d.start.isBefore(t0) || d.start.isAfter(limit)) continue;
@@ -604,6 +635,7 @@ public final class Icu05Rules {
     l.add("抗菌药、补液、升压药取执行用药的开始时间，药名按关键词与药品字典识别。");
     l.add("血培养取医嘱" + ("orderTime".equals(e.cultureTimeField) ? "开立时间" : "审核时间") + "，不等于实际采血时间。");
     l.add("补液只计单独输注的晶体/胶体（作为其他药物溶媒、或单袋 <100 ml 的不计），仅累计单位已确认的实际输入量；整袋容量不视为实际输入量；未按体重 30 ml/kg 换算。");
+    l.add("补液默认完成：时窗内最新有效乳酸 <2 mmol/L 且 MAP >65 mmHg 时，补液项直接计为完成，不要求输注记录；任一数值缺失、乳酸单位未确认、最新时点同刻冲突、或乳酸/血压来源读取失败与截断时，仍按实际输注记录判定。执行用药来源读取失败不影响该默认完成（依据生命体征），该情况下抗菌药等其他项仍显示无法判定，窗口不会因此判为达标。");
     l.add("先培养后抗菌：比较首剂抗菌药与首次血培养，均自门控起点（T0 前 24h，不早于入院）起查找；多巴酚丁胺、米力农等强心药不计为升压药。");
     l.add("自动判定与人工覆盖分别保留；感染部位确认未接入；质控候选结果不是临床诊断。");
     if (!e.truncatedSources.isEmpty()) l.add("来源读取达到上限并已截断：" + String.join("、",new TreeSet<>(e.truncatedSources)) + "；相关自动判定保持无法判定。");
