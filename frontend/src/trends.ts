@@ -43,7 +43,7 @@ export const measures: Measure[] = [
     code: 'TEMP',
     label: '体温',
     unit: '°C',
-    color: '#d46b08',
+    color: '#b54708',
     min: 25,
     max: 45,
     gapMinutes: VITAL_GAP_MINUTES,
