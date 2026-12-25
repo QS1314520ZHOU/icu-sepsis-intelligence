@@ -123,11 +123,11 @@ public class ClinicalRules {
       case "VASOPRESSOR_DOSE":
         return "ug/kg/min".equals(o.unit) && o.value >= 0 && o.value <= 5;
       case "CREA":
-        return ("μmol/L".equals(o.unit) || "µmol/L".equals(o.unit)) && o.value > 0 && o.value <= 3000;
+        return isMicromol(o.unit) && o.value > 0 && o.value <= 3000;
       case "PLT":
-        return "10^9/L".equals(o.unit) && o.value >= 0 && o.value <= 3000;
+        return o.unit != null && o.unit.replace("×","").trim().equalsIgnoreCase("10^9/L") && o.value >= 0 && o.value <= 3000;
       case "TBIL":
-        return ("μmol/L".equals(o.unit) || "µmol/L".equals(o.unit)) && o.value >= 0 && o.value <= 2000;
+        return isMicromol(o.unit) && o.value >= 0 && o.value <= 2000;
       case "PF_RATIO":
         return "mmHg".equals(o.unit) && o.value > 0 && o.value <= 1000;
       case "URINE_OUTPUT":
@@ -140,6 +140,12 @@ public class ClinicalRules {
       default:
         return false;
     }
+  }
+
+  /** Lab source units are passed through unnormalized (umol/L, micromol/L seen in field). */
+  static boolean isMicromol(String unit) {
+    return unit != null && Set.of("μmol/L", "µmol/L", "umol/L", "micromol/L")
+        .contains(unit.trim());
   }
 
   public Assessment assess(List<Observation> input, Instant now) {

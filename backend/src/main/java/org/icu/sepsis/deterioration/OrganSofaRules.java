@@ -169,6 +169,27 @@ final class OrganSofaRules {
     return out;
   }
 
+  /** Labs only score with a recognized unit; unrecognized units are missing, not assumed. */
+  private static boolean labUnitOk(String code, String unit) {
+    if (unit == null) return false;
+    if ("PLT".equals(code)) return unit.replace("×", "").trim().equalsIgnoreCase("10^9/L");
+    return Set.of("μmol/L", "µmol/L", "umol/L", "micromol/L").contains(unit.trim());
+  }
+
+  private static Double worstMaxLab(List<Observation> rows, String code, Instant now) {
+    Double out = null;
+    for (var o : window(rows, code, now, DAY))
+      if (labUnitOk(code, o.unit) && (out == null || o.value > out)) out = o.value;
+    return out;
+  }
+
+  private static Double worstMinLab(List<Observation> rows, String code, Instant now) {
+    Double out = null;
+    for (var o : window(rows, code, now, DAY))
+      if (labUnitOk(code, o.unit) && (out == null || o.value < out)) out = o.value;
+    return out;
+  }
+
   private static Map<String, Object> organ(String status, Integer sofa, String detail,
       List<String> missing, String supportLabel) {
     var m = new LinkedHashMap<String, Object>();
@@ -312,7 +333,7 @@ final class OrganSofaRules {
   private static Map<String, Object> renal(List<Observation> rows, Instant now, Support sup,
       Map<String, Object> aki, Map<String, Object> urine) {
     String label = sup.chronicDialysis ? "维持透析背景" : sup.rrt ? "RRT中·指征待核对" : null;
-    Double crea = worstMax(rows, "CREA", now, DAY);
+    Double crea = worstMaxLab(rows, "CREA", now);
     Integer sofa = null;
     List<String> missing = new ArrayList<>();
     if (crea != null) sofa = crea < 110 ? 0 : crea < 171 ? 1 : crea < 300 ? 2 : crea <= 440 ? 3 : 4;
@@ -350,7 +371,7 @@ final class OrganSofaRules {
   }
 
   private static Map<String, Object> coagulation(List<Observation> rows, Instant now) {
-    Double plt = worstMin(rows, "PLT", now, DAY);
+    Double plt = worstMinLab(rows, "PLT", now);
     if (plt == null) return organ("unknown", null, "无已核验血小板（24h内），当前无法评估",
         List.of("血小板（24h内已核验）"), null);
     int sofa = plt >= 150 ? 0 : plt >= 100 ? 1 : plt >= 50 ? 2 : plt >= 20 ? 3 : 4;
@@ -361,7 +382,7 @@ final class OrganSofaRules {
   }
 
   private static Map<String, Object> hepatic(List<Observation> rows, Instant now) {
-    Double tbil = worstMax(rows, "TBIL", now, DAY);
+    Double tbil = worstMaxLab(rows, "TBIL", now);
     if (tbil == null) return organ("unknown", null, "无已核验总胆红素（24h内），当前无法评估",
         List.of("总胆红素（24h内已核验）"), null);
     int sofa = tbil < 20 ? 0 : tbil < 33 ? 1 : tbil < 102 ? 2 : tbil <= 204 ? 3 : 4;
