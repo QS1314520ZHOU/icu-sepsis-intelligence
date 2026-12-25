@@ -159,4 +159,37 @@ class OrganSofaRulesTest {
         List.of(cr.apply(80.0, 30), cr.apply(150.0, 2), cr.apply(140.0, 1)), now, true);
     assertEquals(true, recent.get("historicalActive"));
   }
+
+  @Test void artifactValuesNeverTrigger() {
+    // SBP=0 line-flush artifact (Q3 validation) must not light circulatory.
+    var artifact = eval(List.of(obs("SBP_NIBP", 0, "mmHg", 10),
+        obs("MAP_NIBP", 80, "mmHg", 10), obs("LACTATE", 1.0, "mmol/L", 30)));
+    assertEquals("no_observed_trigger", status(artifact, "circulatory"));
+    assertEquals("unknown", status(eval(List.of(obs("SBP_NIBP", 0, "mmHg", 10))), "circulatory"));
+    assertEquals("unknown", status(eval(List.of(obs("SPO2", 0, "%", 10))), "respiratory"));
+  }
+
+  @Test void devicePresenceBlocksGreenButDoesNotLightOrange() {
+    var renal = eval(List.of(obs("RRT_PRESENT", 1, "boolean", 60), obs("CREA", 90, "μmol/L", 120)));
+    assertEquals("unknown", status(renal, "renal"));
+    assertEquals("透析装置在位·治疗状态待核", renal.get("renal").get("supportLabel"));
+    var resp = eval(List.of(obs("ECMO_PRESENT", 1, "boolean", 60),
+        obs("SPO2", 96, "%", 10), obs("FIO2", 30, "%", 12)));
+    assertEquals("unknown", status(resp, "respiratory"));
+    var circ = eval(List.of(obs("IABP_PRESENT", 1, "boolean", 60),
+        obs("MAP", 80, "mmHg", 10), obs("LACTATE", 1.0, "mmol/L", 30)));
+    assertEquals("unknown", status(circ, "circulatory"));
+  }
+
+  @Test void treatmentTextStateWordsDoNotLight() {
+    var paused = eval(List.of(text("TREATMENT", "暂停 CRRT 治疗", 60),
+        obs("CREA", 90, "μmol/L", 120)));
+    assertEquals("no_observed_trigger", status(paused, "renal"));
+    var running = eval(List.of(text("TREATMENT", "开始行血液净化治疗，模式 CVVH", 60),
+        obs("CREA", 90, "μmol/L", 120)));
+    assertEquals("review_required", status(running, "renal"));
+    var ecmoPaused = eval(List.of(text("TREATMENT", "ECMO 暂停，待评估", 60),
+        obs("SPO2", 96, "%", 10), obs("FIO2", 30, "%", 12)));
+    assertEquals("no_observed_trigger", status(ecmoPaused, "respiratory"));
+  }
 }

@@ -108,4 +108,20 @@ class SmartCareSourceReaderTest {
  @Test void oxygenAndWeightRequireDictionaryUnitsAndPeepIsNotGuessed(){when(sc.findOne(any(Query.class),eq(Document.class),eq("configParam"))).thenAnswer(inv->{String code=String.valueOf(((Query)inv.getArgument(0)).getQueryObject().get("code"));return code.equals("param_FiO2")?new Document("unit","%"):code.equals("param_体重")?new Document("unit","kg"):null;});beds(bedside("param_FiO2","50"),bedside("param_体重","70"),bedside("param_vent_peep","8"),bedside("param_score_rass_obs","-3"));var points=rows();assertEquals(4,points.size());var fio=points.stream().filter(o->o.parameterCode.equals("FIO2")).findFirst().orElseThrow();assertEquals("%",fio.unit);var peep=points.stream().filter(o->o.parameterCode.equals("PEEP_SET")).findFirst().orElseThrow();assertNull(peep.unit);assertEquals("context_only",peep.clinicalUse);var rass=points.stream().filter(o->o.parameterCode.equals("RASS")).findFirst().orElseThrow();assertEquals(-3d,rass.value);assertEquals("valid",rass.qualityStatus);}
 
  @Test void totalPeepUsesItsOwnUnitCodeWithoutAssigningUnitToOtherPeepChannels(){when(sc.findOne(any(Query.class),eq(Document.class),eq("configParam"))).thenAnswer(inv->"param_vent_pause_PEEP_TOT".equals(((Query)inv.getArgument(0)).getQueryObject().get("code"))?new Document("unitCode","unit_cmH2O"):null);beds(bedside("param_vent_pause_PEEP_TOT","10"),bedside("param_vent_peep","8"));var points=rows();assertEquals("cmH2O",points.stream().filter(o->"PEEP_TOTAL".equals(o.parameterCode)).findFirst().orElseThrow().unit);assertNull(points.stream().filter(o->"PEEP_SET".equals(o.parameterCode)).findFirst().orElseThrow().unit);}
+
+  @Test void creatinineMmolConvertedAndAutoAttributed(){
+    labs(new Document("_id",new ObjectId()).append("itemCode","cr").append("result","0.25")
+        .append("unit","mmol/L").append("authTime",Date.from(now.minusSeconds(60))));
+    Observation o=rows().stream().filter(x->"CREA".equals(x.parameterCode)).findFirst().orElseThrow();
+    assertEquals(250d,o.value);assertEquals("μmol/L",o.unit);
+    assertEquals("source_auto_attributed",o.encounterLinkStatus);
+    assertEquals("review",o.clinicalUse);assertEquals("valid",o.qualityStatus);
+  }
+  @Test void implausibleMmolCreatinineStaysInManualQueue(){
+    labs(new Document("_id",new ObjectId()).append("itemCode","KWSCR").append("result","250")
+        .append("unit","mmol/L").append("authTime",Date.from(now.minusSeconds(60))));
+    Observation o=rows().stream().filter(x->"CREA".equals(x.parameterCode)).findFirst().orElseThrow();
+    assertEquals(250d,o.value);assertEquals("mmol/L",o.unit);
+    assertEquals("context_only",o.clinicalUse);assertEquals("unconfirmed",o.encounterLinkStatus);
+  }
 }

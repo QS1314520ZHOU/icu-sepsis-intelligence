@@ -179,3 +179,29 @@ classic 分数。
 测试：新增后端 OrganSofaRulesTest（绿灯门槛/恒灰清零/设备亮灯与例外/AKI 消退/镇静/SOFA
 缺失标注）；本机无 Java/Maven，后端测试**未运行**，待 `mvn test` 复跑。前端 npm test 133/133、
 tsc、ng build 通过；离线验收与模拟截图见提交说明。
+
+## 九、Q3 真实数据校验后 P0/P1 修复（2026-12-25，用户确认全修）
+
+本地 AI 用 2026 年 7–9 月真实数据（180 例/509 截面回放）校验第八节实施：
+呼吸/循环/神经关键假阴性清零，但肾/凝血/肝恒灰未清零（检验人工复核 0 条）、
+设备信号无生产者（11/180 有设备管道、命中 0）、肌酐 cr/KWSCR 未映射约 27%、
+OrganSofaRulesTest 1 项失败。本批按校验报告逐项修复：
+
+| # | 实施 | 说明/未尽 |
+|---|---|---|
+| 1 检验来源自动归属 | ✅ | 用户拍板：按患者键关联 + 自动校验（范围/单位/报告时间∈[入科,asOf]/结果状态/来源标识）全过即 `source_auto_attributed` 参与判定并标注；存疑进人工队列并明示原因（`attributionReasons`），不参与判定。医生复核可确认（physician_confirmed）或撤销推翻自动归属；来源变化后旧复核失效且不经自动归属放行。规则在 `LabAttributionRules` 可审计 |
+| 2 设备信号三层接入 | ✅/待复测 | 主 nurseRecords.desc（状态词过滤：暂停/下机/备用/结束/拟行等不亮灯只标在位，模式识别 CVVH/V-A/V-V，12h 新鲜度）；兜底 tubeExe.type∈{ECMO,IABP,透析管} 在位（valid 不用、pid 字符串、中心静脉导管/腹膜透析管不判 CRRT）；佐证 bedside param_CRRT_*/ECMO*/iabp* 参数运行。映射现有布尔码 + *_PRESENT：在位未确认运行阻断绿灯显「装置在位·治疗状态待核」，不直接升橙；护理暂停记录可否决旧设备参数信号。nurseRecords 时间字段名按多候选读取，须现场复测命中率 |
+| 3 肌酐映射与换算 | ✅ | cr/KWSCR 入映射；mmol/L 且数值≤5 时 ×1000 换算 μmol/L 并标注，量级异常不换算进人工队列。其余 SOFA 检验码（PLT/TBIL/sCr）报告确认已映射、单位识别率 100% |
+| 4 短时通气例外收紧 | ✅ | 例外须 ≥2 条途径记录链或此前不同途径证明起始时间；单条记录不再命中例外，失败测试按原断言修复 |
+| 5 生理范围门禁 | ✅ | `PhysiologicRanges` 伪影门禁（SBP/MAP 10–300、SpO2 10–100、HR/RR/TEMP/GCS/RASS/乳酸/P/F/检验范围，与 ClinicalRules.valid 一致），读取层标记 invalid、判定层 usable 复核，计入数据质量 |
+| 6 升压药字典 | ✅ | norm 剥前导标记/括号/规格后缀，字典两侧归一化匹配；排除表扩充硝酸甘油/硝普钠等噪声名，isVasoWide 同步排除，防字典修复引入假阳性 |
+| 7 asOf 回放 | ✅ | GET /deterioration 支持可选 asOf（只读、默认 now、未来拒绝），供历史截面复测 |
+
+测试：新增 LabAttributionRulesTest、DeviceSignalsTest 及 OrganSofaRulesTest/Icu05RulesTest
+增补用例（自动归属分流、设备状态词与管道生命周期、伪影门禁、在位阻断绿灯、字典噪声排除）；
+本机无 Java/Maven，后端测试**未运行**，待本地 `mvn test` 复跑（修复前 529 测试 1 失败，
+预期全绿但未验证，不伪造）。前端 npm test 133/133、ng build 通过，离线验收见提交说明。
+
+待现场复测（同一批 7–9 月数据回放对比）：肾/凝血/肝恒灰率与 SOFA 总分可算率、
+设备信号命中（11 例管道患者）、检验假阴性灰置例数、nurseRecords 时间字段与
+状态词过滤命中/误伤、cr/KWSCR 换算后肌酐覆盖率、SBP=0 假橙清零。

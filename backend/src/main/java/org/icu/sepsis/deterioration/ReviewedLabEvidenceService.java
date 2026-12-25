@@ -15,7 +15,13 @@ import org.springframework.data.mongodb.core.query.*;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.stereotype.Service;
 
-/** Physician adjudication is a separate business record; source laboratory records are never modified. */
+/**
+ * Lab attribution governance (docs/65 section 9): source auto-attribution by
+ * patient key when {@link org.icu.sepsis.domain.LabAttributionRules} checks all
+ * pass; doubtful rows stay in the manual-review queue with reasons. Physician
+ * adjudication is a separate business record, can overturn auto-attribution,
+ * and source laboratory records are never modified.
+ */
 @Service
 public class ReviewedLabEvidenceService {
   private static final Set<String> LABS=Set.of("CREA","PLT","TBIL");
@@ -69,7 +75,9 @@ public class ReviewedLabEvidenceService {
     if(!Objects.equals(req.encounterId,p.encounterId)) throw ApiException.conflict("住院上下文已变化，请刷新后复核");
     var hits=data.observations(p.id,p.encounterId,now.minus(Duration.ofDays(7)),now).stream()
         .filter(o->scoped(o,p)&&LABS.contains(o.parameterCode)&&Objects.equals(o.sourceRecordId,req.sourceRecordId)
-            &&Objects.equals(o.parameterCode,req.parameterCode)&&"context_only".equals(o.clinicalUse)).collect(Collectors.toList());
+            &&Objects.equals(o.parameterCode,req.parameterCode)
+            &&("context_only".equals(o.clinicalUse)
+                ||org.icu.sepsis.domain.LabAttributionRules.AUTO.equals(o.encounterLinkStatus))).collect(Collectors.toList());
     if(hits.size()!=1) throw ApiException.conflict("来源不存在或引用不唯一，不能保存复核");
     var o=hits.get(0);
     if(!fingerprint(o).equals(req.fingerprint)) throw ApiException.conflict("检验来源已变化，请重新核对");
@@ -100,32 +108,66 @@ public class ReviewedLabEvidenceService {
     private Resolution(List<Observation> observations,List<Map<String,Object>> evidence){this.observations=observations;this.evidence=evidence;}
   }
   public Resolution resolve(Patient p,List<Observation> rows,Instant asOf){var index=reviews(p,asOf);return new Resolution(apply(p,rows,asOf,index),pending(p,rows,asOf,index));}
-  private boolean applicable(Patient p,Observation o,Review r,Instant asOf){return scoped(o,p)&&LABS.contains(o.parameterCode)&&"context_only".equals(o.clinicalUse)&&r!=null&&r.createdAt!=null&&!r.createdAt.isAfter(asOf)&&r.accepted&&Objects.equals(r.fingerprint,fingerprint(o))&&r.observedAt!=null&&!r.observedAt.isAfter(asOf)&&p.admittedAt!=null&&!r.observedAt.isBefore(p.admittedAt);}
+  private boolean applicable(Patient p,Observation o,Review r,Instant asOf){return scoped(o,p)&&LABS.contains(o.parameterCode)&&r!=null&&r.createdAt!=null&&!r.createdAt.isAfter(asOf)&&r.accepted&&Objects.equals(r.fingerprint,fingerprint(o))&&r.observedAt!=null&&!r.observedAt.isAfter(asOf)&&p.admittedAt!=null&&!r.observedAt.isBefore(p.admittedAt);}
+  private boolean labRow(Patient p,Observation o){return scoped(o,p)&&LABS.contains(o.parameterCode)
+      &&("context_only".equals(o.clinicalUse)
+          ||org.icu.sepsis.domain.LabAttributionRules.AUTO.equals(o.encounterLinkStatus));}
+  private java.util.List<String> doubtful(Patient p,Observation o,Instant asOf){
+    return org.icu.sepsis.domain.LabAttributionRules.doubtfulReasons(o,p.id,p.encounterId,p.department,p.admittedAt,asOf);}
   public List<Observation> apply(Patient p,List<Observation> rows,Instant asOf) {return apply(p,rows,asOf,reviews(p,asOf));}
   private List<Observation> apply(Patient p,List<Observation> rows,Instant asOf,Map<String,Review> index) {
     var out=new ArrayList<Observation>();
     for(var o:rows) {
+      if(!labRow(p,o)){out.add(o);continue;}
       var r=index.get(key(o));
+      if(r!=null&&!Objects.equals(r.fingerprint,fingerprint(o))){
+        // Source changed after adjudication: old review is void, row returns to
+        // the manual queue and must not participate via stale auto-attribution.
+        var copy=new Observation();BeanUtils.copyProperties(o,copy);
+        copy.clinicalUse="context_only";copy.encounterLinkStatus="unconfirmed";copy.qualityStatus="unverified";
+        copy.qualityNote="检验来源已变化，旧复核失效，待重新核对";out.add(copy);continue;
+      }
       if(applicable(p,o,r,asOf)) {
         var copy=new Observation();BeanUtils.copyProperties(o,copy);
         copy.eventTime=r.observedAt;copy.timeBasis="physician_confirmed";copy.encounterLinkStatus="physician_confirmed";
         copy.clinicalUse="review";copy.qualityStatus="valid";
         copy.qualityNote="医生已复核本次住院归属及观察时间；非稳定基线确认，原始来源未修改";
-        copy.ingestTime=r.createdAt;out.add(copy);
-      } else out.add(o);
+        copy.ingestTime=r.createdAt;out.add(copy);continue;
+      }
+      if(r!=null&&!r.accepted){
+        // Physician overturned attribution (including auto-attribution).
+        var copy=new Observation();BeanUtils.copyProperties(o,copy);
+        copy.clinicalUse="context_only";copy.encounterLinkStatus="unconfirmed";copy.qualityStatus="unverified";
+        copy.qualityNote="医生已撤销归属确认，不参与判定";out.add(copy);continue;
+      }
+      if(org.icu.sepsis.domain.LabAttributionRules.AUTO.equals(o.encounterLinkStatus)){out.add(o);continue;}
+      if(doubtful(p,o,asOf).isEmpty()){
+        var copy=new Observation();BeanUtils.copyProperties(o,copy);
+        org.icu.sepsis.domain.LabAttributionRules.markAutoAttributed(copy);out.add(copy);continue;
+      }
+      out.add(o);
     }
     return out;
   }
   public List<Map<String,Object>> pending(Patient p,List<Observation> rows,Instant asOf) {return pending(p,rows,asOf,reviews(p,asOf));}
   private List<Map<String,Object>> pending(Patient p,List<Observation> rows,Instant asOf,Map<String,Review> index) {
     var out=new ArrayList<Map<String,Object>>();
-    for(var o:rows) if(scoped(o,p)&&LABS.contains(o.parameterCode)&&"context_only".equals(o.clinicalUse)) {
+    for(var o:rows) if(labRow(p,o)) {
       var r=index.get(key(o));boolean active=applicable(p,o,r,asOf);
+      boolean sourceChanged=r!=null&&!Objects.equals(r.fingerprint,fingerprint(o));
+      boolean withdrawn=r!=null&&!sourceChanged&&!r.accepted;
+      var reasons=doubtful(p,o,asOf);
+      boolean auto=!active&&!sourceChanged&&!withdrawn
+          &&(org.icu.sepsis.domain.LabAttributionRules.AUTO.equals(o.encounterLinkStatus)||reasons.isEmpty());
+      String attribution=active?"physician_confirmed":sourceChanged?"source_changed":withdrawn?"withdrawn"
+          :auto?"source_auto_attributed":"pending_review";
       var item=new LinkedHashMap<String,Object>();item.put("sourceRecordId",o.sourceRecordId);item.put("parameterCode",o.parameterCode);
       item.put("value",o.value);item.put("unit",o.unit);item.put("reportedAt",o.reportedAt!=null?o.reportedAt:o.eventTime);
       item.put("reviewId",r==null?null:r.id);item.put("fingerprint",fingerprint(o));item.put("reviewed",active);item.put("observedAt",active?r.observedAt:null);
       item.put("reviewer",r==null?null:r.actor);item.put("reviewedAt",r==null?null:r.createdAt);item.put("reviewReason",r==null?null:r.reason);
-      item.put("reviewState",r==null?"not_reviewed":!r.fingerprint.equals(fingerprint(o))?"source_changed":!r.accepted?"withdrawn":active?"confirmed":"context_unavailable");
+      item.put("attributionState",attribution);item.put("autoAttributed",auto);
+      item.put("attributionReasons","pending_review".equals(attribution)?reasons:List.of());
+      item.put("reviewState",active?"confirmed":attribution);
       out.add(item);
     }
     return out;

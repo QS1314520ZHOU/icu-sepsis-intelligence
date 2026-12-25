@@ -486,4 +486,16 @@ class Icu05RulesTest {
     assertNull(item(win(result,"1h"),"A1").get("value")); assertNull(item(win(result,"6h"),"A2").get("value"));
     assertEquals(Set.of("VI_ICU_EXAM_ITEM.lactate"),result.get("truncatedSources"));
   }
+
+  @Test void vasoDictionarySpecSuffixMatchingAndNoiseExclusion() {
+    // configDrug names carry markers/spec suffixes execution names do not (Q3).
+    var dict = Set.of("●某升压药注射液30.000mg", "*另一升压药 2ml:10mg");
+    assertTrue(Icu05Rules.isVasopressor("某升压药注射液", dict));
+    assertTrue(Icu05Rules.isVasopressor("另一升压药", dict));
+    // Noise misclassifications must never become vasopressors via the dictionary.
+    for (String noise : List.of("硝酸甘油注射液", "硝普钠", "氯化钾注射液", "氯化钠注射液", "胺碘酮注射液")) {
+      assertFalse(Icu05Rules.isVasopressor(noise, Set.of(noise)), noise);
+      assertFalse(Icu05Rules.isVasoWide(noise, Set.of(noise)), noise);
+    }
+  }
 }

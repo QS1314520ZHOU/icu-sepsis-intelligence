@@ -86,7 +86,10 @@ public class SmartCareSourceReader {
           Map.entry("TBIL", "TBIL"),
           Map.entry("sCr", "CREA"),
           Map.entry("CREA", "CREA"),
-          Map.entry("Cr", "CREA"));
+          Map.entry("Cr", "CREA"),
+          // Q3 validation: cr/KWSCR carried ~27% of creatinine rows, in mmol/L.
+          Map.entry("cr", "CREA"),
+          Map.entry("KWSCR", "CREA"));
   // The active export is split across the live and dated detail collection. The dated
   // collection is much larger and contains older reports, so query both by indexed hisPid.
   private static final List<String> LAB_DETAIL_COLLECTIONS =
@@ -299,6 +302,7 @@ public class SmartCareSourceReader {
     out.addAll(lactateObservations(patient, hostPatientId, department, boundedFrom, asOf));
     out.addAll(scoreObservations(hostPatientId, encounterId, department, boundedFrom, asOf));
     out.addAll(labObservations(patient, hostPatientId, encounterId, department, boundedFrom, asOf));
+    out.addAll(deviceObservations(hostPatientId, encounterId, department, boundedFrom, asOf));
     return out;
   }
 
@@ -340,6 +344,10 @@ public class SmartCareSourceReader {
         if(o.unit==null){o.clinicalUse="context_only";o.qualityStatus="unverified";o.qualityNote="观察项已取得，单位待核对";}
       }
       if("RASS".equals(parameter)){o.unit="score";if(value==null||value< -5||value>4||value!=Math.rint(value)){o.qualityStatus="invalid";o.qualityNote="RASS超出有效整数范围";}}
+      // Artifact gate (SBP=0 etc.): out-of-plausible-range vitals never trigger.
+      if(value!=null&&"valid".equals(o.qualityStatus)
+          &&!org.icu.sepsis.domain.PhysiologicRanges.plausible(parameter,value)){
+        o.qualityStatus="invalid";o.qualityNote="数值超出合理范围，按伪影处理，不参与判定";}
       if(value==null&&!"AVPU".equals(parameter)&&!"OXYGEN_ROUTE".equals(parameter)){o.qualityStatus="invalid";o.text=d.getString("strVal");o.qualityNote="最新来源值不是可用于计分的精确数字";}
       if("AVPU".equals(parameter)){o.value=null;o.text=d.getString("strVal");o.unit="AVPU";}
       if("OXYGEN_ROUTE".equals(parameter)){o.value=null;o.text=d.getString("strVal");o.unit="route";}
@@ -405,7 +413,8 @@ public class SmartCareSourceReader {
 
   /**
    * SOFA lab factors from DataCenter.VI_ICU_EXAM_ITEM (PLT / TBIL / creatinine).
-   * Linked only by hisPid + authTime (report time). Same unconfirmed policy as lactate reports.
+   * Linked by hisPid + authTime (report time); source auto-attribution applies
+   * when LabAttributionRules checks pass, otherwise manual-review queue.
    */
   private List<Observation> labObservations(
       Document patient,
@@ -464,8 +473,33 @@ public class SmartCareSourceReader {
         o.qualityStatus = "unverified";
         o.sourceResultStatus =
             d.get("resultStatus") == null ? null : String.valueOf(d.get("resultStatus"));
-        o.qualityNote =
-            "仅按 HIS 患者键找到的检验报告；本次住院关联与采样时间未确认，器官功能栏仅作核对参考。";
+        // Creatinine in mmol/L (cr/KWSCR rows) converts to umol/L x1000 only when
+        // the magnitude is plausible for mmol/L; a large value labelled mmol/L is
+        // doubtful (likely mislabelled) and stays in the manual-review queue.
+        boolean converted = false;
+        if ("CREA".equals(parameter) && o.unit != null
+            && "mmol/l".equalsIgnoreCase(o.unit.trim())) {
+          if (o.value > 0 && o.value <= 5) {
+            o.rawNumericValue = o.value;
+            o.value = o.value * 1000;
+            o.unit = "μmol/L";
+            o.unitBasis = "converted_mmol_to_umol";
+            converted = true;
+          }
+        }
+        // Source auto-attribution (docs/65 section 9): patient-key linkage plus
+        // auditable checks; doubtful rows stay context_only for manual review.
+        Instant admitted = toInstant(patient.get("icuAdmissionTime"));
+        if (admitted == null) admitted = toInstant(patient.get("admissionTime"));
+        var doubtful = org.icu.sepsis.domain.LabAttributionRules.doubtfulReasons(
+            o, hostPatientId, encounterId, department, admitted, asOf);
+        if (doubtful.isEmpty()) {
+          org.icu.sepsis.domain.LabAttributionRules.markAutoAttributed(o);
+          if (converted) o.qualityNote += "；肌酐由 mmol/L 换算为 μmol/L（×1000）";
+        } else {
+          o.qualityNote = "检验归属待核对（" + String.join("；", doubtful)
+              + "），不参与判定，待人工复核。";
+        }
         rows.add(o);
       }
     } catch (RuntimeException ex) {
@@ -484,6 +518,92 @@ public class SmartCareSourceReader {
     if (u != null) return u;
     String base = parameter.replaceFirst("_(IBP|NIBP)$", "");
     return PARAMETER_UNITS.get(base);
+  }
+
+
+  /**
+   * Organ-support device signals (docs/65 section 9): nurseRecords text (main),
+   * tubeExe cannula presence (fallback), bedside device parameters (corroboration).
+   * Each source fails soft independently; absence is shown as absence, never inferred.
+   */
+  private List<Observation> deviceObservations(
+      String hostPatientId, String encounterId, String department, Instant from, Instant asOf) {
+    List<Observation> rows = new ArrayList<>();
+    // 1) Nurse notes: current-shift treatment state, state-word filtered in DeviceSignals.
+    try {
+      Document q = new Document("pid", new Document("$in", sourcePidValues(hostPatientId)))
+          .append("desc", new Document("$regex",
+              "CRRT|CVVH|ECMO|IABP|血液净化|球囊反搏|体外膜肺|维持透析|规律透析|肾脏替代"));
+      for (Document d : smartcare.getCollection("nurseRecords").find(q)
+          .projection(new Document("desc", 1).append("time", 1).append("recordTime", 1)
+              .append("createTime", 1).append("createdAt", 1).append("date", 1))
+          .sort(new Document("_id", -1)).limit(200)) {
+        Instant t = DeviceSignals.firstInstant(d, "time", "recordTime", "createTime", "createdAt", "date");
+        if (t == null || t.isBefore(from) || t.isAfter(asOf)) continue;
+        rows.addAll(DeviceSignals.fromNurseNote(hostPatientId, encounterId, department,
+            d.getString("desc"), t, String.valueOf(d.get("_id"))));
+      }
+    } catch (RuntimeException ex) {
+      // fail soft: no nurse-note signal is shown as no signal
+    }
+    // 2) Tube presence: pid is a string in tubeExe; valid field is unreliable, unused.
+    try {
+      Document q = new Document("pid", new Document("$in", List.of(hostPatientId)))
+          .append("type", new Document("$in", List.of("ECMO", "IABP", "透析管")));
+      for (Document d : smartcare.getCollection("tubeExe").find(q).limit(100)) {
+        String code = DeviceSignals.tubePresenceCode(d.getString("type"));
+        if (code == null || !DeviceSignals.tubeInPlaceAt(d, asOf)) continue;
+        rows.add(DeviceSignals.signal(hostPatientId, encounterId, department, code, asOf,
+            "SmartCare.tubeExe", String.valueOf(d.get("_id")),
+            "管道在位（" + d.getString("type") + "），治疗运行状态待核"));
+      }
+    } catch (RuntimeException ex) {
+      // fail soft
+    }
+    // 3) Bedside device parameters: machine-running corroboration within 6h.
+    try {
+      Instant since = asOf.minus(java.time.Duration.ofHours(6));
+      if (since.isBefore(from)) since = from;
+      Document q = new Document("pid", new Document("$in", sourcePidValues(hostPatientId)))
+          .append("code", new Document("$regex", "^param_(CRRT|ECMO|Ecmo|iabp)"))
+          .append("valid", true)
+          .append("time", new Document("$gte", Date.from(since)).append("$lte", Date.from(asOf)));
+      String ecmoMode = null;
+      Instant ecmoAt = null, rrtAt = null, iabpAt = null;
+      String ecmoId = null, rrtId = null, iabpId = null;
+      for (Document d : smartcare.getCollection("bedside").find(q)
+          .projection(new Document("code", 1).append("strVal", 1).append("time", 1))
+          .sort(new Document("time", -1)).limit(500)) {
+        String code = d.getString("code");
+        Instant t = toInstant(d.get("time"));
+        if (code == null || t == null) continue;
+        String raw = d.get("strVal") == null ? "" : String.valueOf(d.get("strVal"));
+        Double v = parseDouble(raw);
+        boolean running = v != null && v > 0;
+        if (code.startsWith("param_CRRT") && running && rrtAt == null) {
+          rrtAt = t; rrtId = String.valueOf(d.get("_id"));
+        } else if ((code.startsWith("param_ECMO") || code.startsWith("param_Ecmo"))) {
+          if (code.toLowerCase(java.util.Locale.ROOT).contains("moshi")) {
+            String mode = DeviceSignals.ecmoMode("ECMO " + raw);
+            if (mode != null && !"unknown-mode".equals(mode) && ecmoMode == null) ecmoMode = mode;
+          } else if (running && ecmoAt == null) {
+            ecmoAt = t; ecmoId = String.valueOf(d.get("_id"));
+          }
+        } else if (code.startsWith("param_iabp") && running && iabpAt == null) {
+          iabpAt = t; iabpId = String.valueOf(d.get("_id"));
+        }
+      }
+      if (rrtAt != null) rows.add(DeviceSignals.signal(hostPatientId, encounterId, department,
+          "RRT_ACTIVE", rrtAt, "SmartCare.bedside", rrtId, "CRRT设备参数在运行（佐证）"));
+      if (ecmoAt != null) rows.add(DeviceSignals.signal(hostPatientId, encounterId, department,
+          "vv".equals(ecmoMode) ? "ECMO_VV_ACTIVE" : "va".equals(ecmoMode) ? "ECMO_VA_ACTIVE" : "ECMO_ACTIVE",
+          ecmoAt, "SmartCare.bedside", ecmoId, "ECMO设备参数在运行（佐证）"));
+      if (iabpAt != null) rows.add(DeviceSignals.signal(hostPatientId, encounterId, department,
+          "IABP_ACTIVE", iabpAt, "SmartCare.bedside", iabpId, "IABP设备参数在运行（佐证）"));
+    } catch (RuntimeException ex) {
+      // fail soft
+    }
+    return rows;
   }
 
   private List<Observation> lactateObservations(

@@ -30,6 +30,10 @@ final class OrganSofaRules {
     String respRoute; // invasive | niv | hfno | none | unknown
     Instant respRouteAt;
     Instant respRouteSince; // earliest continuous record of the current route, if known
+    boolean respRouteStartProven; // >=2 chained records or a prior different route proves start
+    boolean rrtPresent; // cannula/device in place, running state unconfirmed
+    boolean ecmoPresent;
+    boolean iabpPresent;
     boolean vasopressor;
     Double vasopressorDose; // norepinephrine-equivalent ug/kg/min, only if explicitly recorded
     boolean rrt;
@@ -57,6 +61,13 @@ final class OrganSofaRules {
         since = routes.get(i).eventTime;
       }
       s.respRouteSince = since;
+      long chained = routes.stream().filter(o -> classifyRoute(o.text).equals(s.respRoute)
+          && !o.eventTime.isBefore(since)).count();
+      boolean priorDifferent = routes.stream()
+          .anyMatch(o -> o.eventTime.isBefore(since) && !classifyRoute(o.text).equals(s.respRoute));
+      // A single route record cannot prove support started <6h ago (Q3 validation:
+      // it may be a late charting of long-standing ventilation).
+      s.respRouteStartProven = chained >= 2 || priorDifferent;
     }
     if (boolActive(rows, "VENTILATOR_ACTIVE", now)) { s.respRoute = "invasive"; }
     var vaso = latest(rows, "VASOPRESSOR_ACTIVE", now, SUPPORT_FRESH);
@@ -64,7 +75,14 @@ final class OrganSofaRules {
     var dose = latest(rows, "VASOPRESSOR_DOSE", now, SUPPORT_FRESH);
     if (dose != null && dose.value != null && dose.value > 0) { s.vasopressor = true; s.vasopressorDose = dose.value; }
     s.rrt = boolActive(rows, "RRT_ACTIVE", now) || textHit(rows, now, "CRRT", "连续性肾脏替代", "连续肾脏替代", "血液净化", "肾脏替代治疗");
-    s.chronicDialysis = boolActive(rows, "CHRONIC_DIALYSIS", now);
+    s.chronicDialysis = boolActive(rows, "CHRONIC_DIALYSIS", now)
+        || textHit(rows, now, "维持透析", "维持性血液透析", "规律透析", "长期透析");
+    s.rrtPresent = boolActive(rows, "RRT_PRESENT", now);
+    s.ecmoPresent = boolActive(rows, "ECMO_PRESENT", now);
+    s.iabpPresent = boolActive(rows, "IABP_PRESENT", now);
+    // A newer nurse note saying paused/stopped vetoes an older machine-parameter
+    // "active" signal: downgrade to presence (blocks green, does not light orange).
+    if (s.rrt && pausedAfter(rows, "RRT_PRESENT", "RRT_ACTIVE", now)) { s.rrt = false; s.rrtPresent = true; }
     if (boolActive(rows, "ECMO_VV_ACTIVE", now)) s.ecmo = "vv";
     else if (boolActive(rows, "ECMO_VA_ACTIVE", now)) s.ecmo = "va";
     else if (boolActive(rows, "ECMO_ACTIVE", now)) s.ecmo = "unknown-mode";
@@ -73,6 +91,10 @@ final class OrganSofaRules {
       if (mode != null) s.ecmo = mode;
     }
     s.iabp = boolActive(rows, "IABP_ACTIVE", now) || textHit(rows, now, "IABP", "主动脉内球囊反搏", "球囊反搏");
+    if (s.iabp && pausedAfter(rows, "IABP_PRESENT", "IABP_ACTIVE", now)) { s.iabp = false; s.iabpPresent = true; }
+    if (s.ecmo != null && pausedAfter(rows, "ECMO_PRESENT", "ECMO_ACTIVE", now)
+        && pausedAfter(rows, "ECMO_PRESENT", "ECMO_VV_ACTIVE", now)
+        && pausedAfter(rows, "ECMO_PRESENT", "ECMO_VA_ACTIVE", now)) { s.ecmo = null; s.ecmoPresent = true; }
     if ("invasive".equals(s.respRoute)) s.labels.add("有创呼吸支持中");
     if ("niv".equals(s.respRoute)) s.labels.add("无创呼吸支持中");
     if (s.vasopressor) s.labels.add("升压药支持中");
@@ -82,6 +104,9 @@ final class OrganSofaRules {
     if ("va".equals(s.ecmo)) s.labels.add("VA-ECMO支持中");
     if ("unknown-mode".equals(s.ecmo)) s.labels.add("ECMO中·模式待核对");
     if (s.iabp) s.labels.add("IABP支持中");
+    if (s.rrtPresent && !s.rrt) s.labels.add("透析装置在位·治疗状态待核");
+    if (s.ecmoPresent && s.ecmo == null) s.labels.add("ECMO装置在位·治疗状态待核");
+    if (s.iabpPresent && !s.iabp) s.labels.add("IABP装置在位·治疗状态待核");
     return s;
   }
 
@@ -108,19 +133,41 @@ final class OrganSofaRules {
     return o != null && o.value != null && o.value == 1;
   }
 
-  /** Keyword recognition only on treatment/device/order-like records, never diagnosis text. */
+  /** Paused/stopped/planned wording never lights the organ (Q3: ~1/4 of nurse-note
+      device mentions co-occur with pause/stop context). */
+  static boolean stoppedWording(String text) {
+    if (text == null) return false;
+    for (String w : List.of("暂停", "下机", "备用", "结束", "拟行", "拟上机", "拔除", "撤机",
+        "停机", "停止", "回血下机", "未行", "取消")) if (text.contains(w)) return true;
+    return false;
+  }
+
+  /** Keyword recognition only on treatment/device/order-like records, never diagnosis text.
+      Treatment text stays fresh 12h (nurse-note cadence); stopped wording is filtered. */
   private static boolean textHit(List<Observation> rows, Instant now, String... keywords) {
     for (var o : rows) {
-      if (!isTreatmentRecord(o) || o.text == null || !fresh(o, now, SUPPORT_FRESH)) continue;
+      if (!isTreatmentRecord(o) || o.text == null || !fresh(o, now, Duration.ofHours(12))) continue;
+      if (stoppedWording(o.text)) continue;
       for (String k : keywords) if (o.text.contains(k)) return true;
     }
     return false;
   }
 
+  /** Latest nurse-note presence (paused) signal is at/after the latest active signal. */
+  private static boolean pausedAfter(List<Observation> rows, String presentCode,
+      String activeCode, Instant now) {
+    var present = latest(rows, presentCode, now, Duration.ofHours(12));
+    if (present == null || present.value == null || present.value != 1) return false;
+    if (present.sourceSystem == null || !present.sourceSystem.contains("nurseRecords")) return false;
+    var active = latest(rows, activeCode, now, SUPPORT_FRESH);
+    return active == null || !present.eventTime.isBefore(active.eventTime);
+  }
+
   private static String textEcmoMode(List<Observation> rows, Instant now) {
     String found = null;
     for (var o : rows) {
-      if (!isTreatmentRecord(o) || o.text == null || !fresh(o, now, SUPPORT_FRESH)) continue;
+      if (!isTreatmentRecord(o) || o.text == null || !fresh(o, now, Duration.ofHours(12))) continue;
+      if (stoppedWording(o.text)) continue;
       String t = o.text.toUpperCase(Locale.ROOT);
       if (!t.contains("ECMO") && !o.text.contains("体外膜肺")) continue;
       if (t.contains("VV") || o.text.contains("静脉-静脉") || o.text.contains("静脉静脉")) return "vv";
@@ -138,8 +185,10 @@ final class OrganSofaRules {
   // ---------- observation helpers (valid, confirmed, in-window only) ----------
 
   static boolean usable(Observation o) {
+    // PhysiologicRanges: artifact gate (SBP=0 etc.), mirrors ClinicalRules.valid.
     return o.value != null && Double.isFinite(o.value) && "valid".equals(o.qualityStatus)
-        && !"context_only".equals(o.clinicalUse) && !"unconfirmed".equals(o.encounterLinkStatus);
+        && !"context_only".equals(o.clinicalUse) && !"unconfirmed".equals(o.encounterLinkStatus)
+        && org.icu.sepsis.domain.PhysiologicRanges.plausible(o.parameterCode, o.value);
   }
 
   private static boolean fresh(Observation o, Instant now, Duration age) {
@@ -237,7 +286,7 @@ final class OrganSofaRules {
     boolean hypoxemia = spo2 != null && spo2.value < 90;
     // Post-operative short ventilation exception: <6h of support with normal oxygenation
     // is labelled, not orange. Unknown start time never qualifies for the exception.
-    boolean shortVent = vent && !ecmo && sup.respRouteSince != null
+    boolean shortVent = vent && !ecmo && sup.respRouteStartProven && sup.respRouteSince != null
         && Duration.between(sup.respRouteSince, now).compareTo(Duration.ofHours(6)) < 0
         && ((pf != null && pf > 300) || (sf != null && sf > 315));
     if (ecmo) return organ("review_required", sofa,
@@ -252,8 +301,10 @@ final class OrganSofaRules {
     if (rrTrigger) return organ("review_required", sofa, "呼吸频率≥22次/分，需复核", missing, label);
     boolean oxygenationOk = (pf != null && pf >= 300) || (sf != null && sf > 315)
         || (spo2 != null && spo2.value >= 94 && fio2Low(rows, now));
-    if (oxygenationOk && !vent) return organ("no_observed_trigger", sofa,
+    if (oxygenationOk && !vent && !sup.ecmoPresent) return organ("no_observed_trigger", sofa,
         "氧合门槛已评估且未触发；不能据此排除呼吸功能障碍", missing, label);
+    if (sup.ecmoPresent && !ecmo) return organ("unknown", sofa,
+        "ECMO装置在位、治疗状态待核，暂不判定为未触发", missing, "ECMO装置在位·治疗状态待核");
     if (shortVent) return organ("unknown", sofa,
         label + "（<6h且氧合未触发，围术期短时通气待核对），暂不判定", missing, label);
     if (spo2 != null && spo2.value > 97 && sf == null && pf == null) missing.add("SpO2>97%时S/F不可靠，需P/F或降低吸氧后复测");
@@ -314,8 +365,12 @@ final class OrganSofaRules {
     boolean bpOk = mapLatest != null && mapLatest.value >= 65
         && (sbpLatest == null || sbpLatest.value >= 90);
     boolean perfusionOk = lactate != null && lactate.value < 2;
-    if (bpOk && perfusionOk) return organ("no_observed_trigger", sofa,
+    if (bpOk && perfusionOk && !sup.ecmoPresent && !sup.iabpPresent)
+      return organ("no_observed_trigger", sofa,
         "血压与乳酸已评估且未触发；不能据此排除循环功能障碍", missing, label);
+    if (sup.ecmoPresent || sup.iabpPresent) return organ("unknown", sofa,
+        "机械循环支持装置在位、治疗状态待核，暂不判定为未触发", missing,
+        sup.ecmoPresent ? "ECMO装置在位·治疗状态待核" : "IABP装置在位·治疗状态待核");
     if (bpOk && lactate == null) missing.add("乳酸（灌注评估）");
     if (mapLatest == null && sbpLatest == null) missing.add("当前血压");
     return organ("unknown", sofa, "血压与灌注指标未齐备，当前无法完整评估", missing, label);
@@ -332,7 +387,8 @@ final class OrganSofaRules {
 
   private static Map<String, Object> renal(List<Observation> rows, Instant now, Support sup,
       Map<String, Object> aki, Map<String, Object> urine) {
-    String label = sup.chronicDialysis ? "维持透析背景" : sup.rrt ? "RRT中·指征待核对" : null;
+    String label = sup.chronicDialysis ? "维持透析背景" : sup.rrt ? "RRT中·指征待核对"
+        : sup.rrtPresent ? "透析装置在位·治疗状态待核" : null;
     Double crea = worstMaxLab(rows, "CREA", now);
     Integer sofa = null;
     List<String> missing = new ArrayList<>();
@@ -352,8 +408,12 @@ final class OrganSofaRules {
         String.valueOf(aki.get("detail")), missing, label);
     if (sofa != null && sofa >= 2) return organ("review_required", sofa,
         "24h最差肌酐/尿量对应SOFA肾脏" + sofa + "分，需复核", missing, label);
+    if (sofa != null && sup.rrtPresent && !sup.chronicDialysis) return organ("unknown", sofa,
+        "透析装置在位、治疗状态待核，暂不判定为未触发", missing, label);
     if (sofa != null) return organ("no_observed_trigger", sofa,
         "肌酐/尿量已评估且未触发（SOFA肾脏" + sofa + "分）；不能据此排除AKI", missing, label);
+    if (sup.rrtPresent && !sup.chronicDialysis) return organ("unknown", null,
+        "透析装置在位、治疗状态待核，且无已核验肌酐或完整尿量窗口，当前无法评估", missing, label);
     return organ("unknown", null, "无已核验肌酐或完整尿量窗口，当前无法评估", missing, label);
   }
 

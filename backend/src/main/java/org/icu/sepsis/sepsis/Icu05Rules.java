@@ -113,8 +113,11 @@ public final class Icu05Rules {
       "norepinephrine", "epinephrine", "dopamine", "vasopressin", "phenylephrine", "metaraminol", "terlipressin");
   /** Inotropes / inodilators are not vasopressors: they never make "需要升压药" true. Checked before keywords. */
   static final List<String> INOTROPES = List.of("多巴酚丁胺", "异丙肾上腺素", "米力农", "左西孟旦", "dobutamine", "isoproterenol", "isoprenaline", "milrinone", "levosimendan");
-  /** Known configDrug misclassifications as 血管活性 (audit of the dashboard). */
-  static final List<String> VASO_DICTIONARY_EXCLUDE = List.of("氯化钾", "氯化钠", "胺碘酮");
+  /** Known configDrug misclassifications as 血管活性 (Q3 validation: 13 noise names
+      incl. 硝酸甘油; fixing dictionary matching without this list would create
+      vasopressor false positives, so both ship together). */
+  static final List<String> VASO_DICTIONARY_EXCLUDE = List.of("氯化钾", "氯化钠", "胺碘酮",
+      "硝酸甘油", "硝普钠", "葡萄糖", "胰岛素", "碳酸氢钠", "呋塞米", "肝素");
   /** Full names or class suffixes only: short stems such as 多西/替加/克拉/米诺 also hit chemotherapy and other drugs. */
   static final List<String> ANTIBIOTIC_KEYWORDS = List.of("头孢", "培南", "青霉素", "西林", "沙星", "环素", "万古霉素", "去甲万古", "阿奇霉素",
       "红霉素", "克拉霉素", "罗红霉素", "甲硝唑", "奥硝唑", "替硝唑", "利奈唑胺", "替考拉宁", "磷霉素", "舒巴坦", "他唑巴坦", "阿维巴坦", "氨曲南",
@@ -190,9 +193,25 @@ public final class Icu05Rules {
     return atA;
   }
 
+  /**
+   * Normalize a drug name for dictionary matching: strip leading markers
+   * (* / ● / ★ ...), bracketed annotations and trailing strength/spec suffixes
+   * (e.g. "30.000mg", "2ml:10mg", "10%") that configDrug names carry but
+   * execution-record names do not (Q3 validation: exact match never fired).
+   */
   static String norm(String name) {
     if (name == null) return "";
-    return name.replaceAll("^[\\s*★☆#※\\-·•]+", "").trim().toLowerCase(Locale.ROOT);
+    String n = name.trim().toLowerCase(Locale.ROOT);
+    n = n.replaceAll("^[\\s*★☆#※\\-·•●○]+", "");
+    n = n.replaceAll("[（(\\[].*?[）)\\]]", "");
+    n = n.replaceAll("[0-9]+(\\.[0-9]+)?\\s*(mg|g|ml|iu|u|%|支|瓶|片|粒)(\\s*[:：/x×]\\s*[0-9]+(\\.[0-9]+)?\\s*(mg|g|ml|iu|u|%))?\\s*$", "");
+    n = n.replaceAll("[0-9]+(\\.[0-9]+)?\\s*$", "");
+    return n.trim();
+  }
+  static boolean dictionaryHit(String normalizedName, java.util.Set<String> dictionary) {
+    if (dictionary == null || normalizedName.isEmpty()) return false;
+    for (String entry : dictionary) if (norm(entry).equals(normalizedName)) return true;
+    return false;
   }
   static boolean any(String text, List<String> keywords) {
     String t = norm(text);
@@ -201,12 +220,14 @@ public final class Icu05Rules {
   }
   public static boolean isVasopressor(String name, Set<String> dictionary) {
     String n = norm(name);
-    if (n.isEmpty() || any(n, INOTROPES)) return false;
+    if (n.isEmpty() || any(n, INOTROPES) || any(n, VASO_DICTIONARY_EXCLUDE)) return false;
     if (any(n, VASO_KEYWORDS)) return true;
-    return dictionary != null && dictionary.contains(n) && !any(n, VASO_DICTIONARY_EXCLUDE);
+    return dictionaryHit(n, dictionary);
   }
   public static boolean isVasoWide(String name, Set<String> dictionary) {
-    return dictionary != null && dictionary.stream().anyMatch(n -> norm(n).equals(norm(name))) && !norm(name).isEmpty();
+    String n = norm(name);
+    return !n.isEmpty() && !any(n, INOTROPES) && !any(n, VASO_DICTIONARY_EXCLUDE)
+        && dictionaryHit(n, dictionary);
   }
   public static boolean isVasoStrict(String name) {
     return any(name, List.of("去甲肾上腺素", "肾上腺素", "多巴胺", "多巴酚丁胺", "血管加压素", "去氧肾上腺素", "苯肾上腺素", "米力农", "异丙肾上腺素",
@@ -219,7 +240,7 @@ public final class Icu05Rules {
   public static boolean isAntibiotic(String name, Set<String> dictionary) {
     String n = norm(name);
     if (n.isEmpty() || any(n, NON_ANTIBIOTIC)) return false;
-    return any(n, ANTIBIOTIC_KEYWORDS) || (dictionary != null && dictionary.contains(n));
+    return any(n, ANTIBIOTIC_KEYWORDS) || dictionaryHit(n, dictionary);
   }
   public static String fluidType(String name) {
     if (any(name, CRYSTALLOID)) return "crystalloid";
