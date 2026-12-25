@@ -67,6 +67,19 @@ app:
       # 空则用 URI 库名 DataCenter。
       auth-source: ${DATACENTER_MONGO_AUTH_SOURCE:}
 
+    # ---- 源集合名（默认值为审计证实的真实集合；现场改名/快照替换时覆盖）----
+    # 任一覆盖为空白将启动报错，不猜集合名。检验明细为逗号分隔多集合：
+    # 当前集合是短期切片、带日期后缀的是历史快照，快照替换后必须更新此项。
+    collections:
+      patient: ${SOURCE_COLLECTION_PATIENT:patient}
+      bedside: ${SOURCE_COLLECTION_BEDSIDE:bedside}
+      score: ${SOURCE_COLLECTION_SCORE:score}
+      blood-gas: ${SOURCE_COLLECTION_BLOOD_GAS:bGATemp}
+      parameter-dictionary: ${SOURCE_COLLECTION_PARAMETER_DICTIONARY:configParam}
+      nurse-records: ${SOURCE_COLLECTION_NURSE_RECORDS:nurseRecords}
+      tube: ${SOURCE_COLLECTION_TUBE:tubeExe}
+      lab-detail: ${SOURCE_LAB_DETAIL_COLLECTIONS:VI_ICU_EXAM_ITEM,VI_ICU_EXAM_ITEM_20261116}
+
   # 纯 iframe 无医院 SSO：宿主 SmartCareReady/SmartCare → /embed-api/host-context。
   # origin 白名单：仅 协议+主机+端口，逗号分隔。
   # 例：http://192.168.x.x:60000

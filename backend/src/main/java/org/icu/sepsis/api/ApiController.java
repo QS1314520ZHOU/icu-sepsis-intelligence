@@ -84,12 +84,12 @@ public class ApiController {
     Patient p = s.patient(id);
     Instant now = Instant.now();
     Duration window = Duration.ofHours(hours);
+    org.icu.sepsis.integration.ClinicalDataResult result =
+        data.result(p.id, p.encounterId, now.minus(window), now);
     return Envelope.ok(
         Views.map(
             "items",
-            data.observations(p.id, p.encounterId, now.minus(window), now).stream()
-                .map(Views::observation)
-                .toArray(),
+            result.items.stream().map(Views::observation).toArray(),
             "windowHours",
             hours,
             "asOf",
@@ -98,6 +98,20 @@ public class ApiController {
             now.minus(window),
             "limit",
             2000,
+            // Freshness and read-layer provenance: a stale or missing source is explicit,
+            // never presented as current or as an empty-but-healthy result.
+            "latestEventTime",
+            result.latestEventTime,
+            "dataAgeMinutes",
+            result.latestEventTime == null
+                ? null
+                : Duration.between(result.latestEventTime, now).toMinutes(),
+            "sources",
+            result.sources,
+            "excludedFutureTimeCount",
+            result.excludedFutureTimeCount,
+            "excludedInvalidTimeCount",
+            result.excludedInvalidTimeCount,
             "note",
             "受限时间窗与分源条数上限；源入库时间未知时明确标记。候选报告不表示已确认本次住院归属。"));
   }

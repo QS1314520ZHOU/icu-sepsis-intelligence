@@ -31,6 +31,35 @@ import org.springframework.util.StringUtils;
 public class SourceMongoConfig {
   private static final Logger log = LoggerFactory.getLogger(SourceMongoConfig.class);
 
+  /**
+   * Fail fast with an actionable message: an unknown mode would otherwise surface as a
+   * missing-bean error, and smartcare mode without URIs as a driver parse error.
+   */
+  @Bean
+  public Object sourceModeValidation(
+      @Value("${app.source.mode:smartcare}") String mode,
+      @Value("${app.source.smartcare.uri:}") String smartcareUri,
+      @Value("${app.source.datacenter.uri:}") String dataCenterUri) {
+    validateSourceConfig(mode, smartcareUri, dataCenterUri);
+    return Boolean.TRUE;
+  }
+
+  static void validateSourceConfig(String mode, String smartcareUri, String dataCenterUri) {
+    if (!"demo".equals(mode) && !"smartcare".equals(mode))
+      throw new IllegalStateException(
+          "CLINICAL_SOURCE_MODE must be 'demo' or 'smartcare', got: " + mode);
+    if ("smartcare".equals(mode)) {
+      if (smartcareUri == null || smartcareUri.isBlank())
+        throw new IllegalStateException(
+            "CLINICAL_SOURCE_MODE=smartcare but SMARTCARE_MONGO_URI is not configured"
+                + " (app.source.smartcare.uri); refusing to start without a SmartCare source");
+      if (dataCenterUri == null || dataCenterUri.isBlank())
+        throw new IllegalStateException(
+            "CLINICAL_SOURCE_MODE=smartcare but DATACENTER_MONGO_URI is not configured"
+                + " (app.source.datacenter.uri); refusing to start without a DataCenter source");
+    }
+  }
+
   // ---------- SmartCare ----------
 
   @Bean(destroyMethod = "close", name = "smartcareMongoClient")
@@ -103,10 +132,14 @@ public class SourceMongoConfig {
       String authSource,
       int connectTimeoutMs,
       int socketTimeoutMs) {
+    if (uri == null || uri.isBlank())
+      throw new IllegalStateException(
+          label + " Mongo URI is not configured; set the corresponding *_MONGO_URI env var");
     ConnectionString cs = new ConnectionString(uri);
     String db = cs.getDatabase();
+    // Never echo the URI: it may embed credentials.
     if (db == null || db.isBlank())
-      throw new IllegalStateException(label + " Mongo URI must include a database name: " + uri);
+      throw new IllegalStateException(label + " Mongo URI must include a database name");
 
     MongoClientSettings.Builder builder =
         MongoClientSettings.builder()
@@ -136,7 +169,7 @@ public class SourceMongoConfig {
   private static MongoTemplate templateFor(String label, MongoClient client, String uri) {
     String path = new ConnectionString(uri).getDatabase();
     if (path == null || path.isBlank())
-      throw new IllegalStateException(label + " Mongo URI must include a database name: " + uri);
+      throw new IllegalStateException(label + " Mongo URI must include a database name");
     return new MongoTemplate(new SimpleMongoClientDatabaseFactory(client, path));
   }
 }

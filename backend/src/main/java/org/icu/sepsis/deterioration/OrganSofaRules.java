@@ -277,6 +277,10 @@ final class OrganSofaRules {
     List<String> missing = new ArrayList<>();
     if (pf != null) {
       sofa = pf >= 400 ? 0 : pf >= 300 ? 1 : pf >= 200 ? 2 : (vent || ecmo) ? (pf >= 100 ? 3 : 4) : 2;
+      // Classic SOFA 3/4 requires respiratory support; unknown support status caps the
+      // score at 2 and must be labelled incomplete, never read as confirmed no-support.
+      if (pf < 200 && !vent && !ecmo && (sup.respRoute == null || "unknown".equals(sup.respRoute)))
+        missing.add("呼吸支持状态（P/F<200时SOFA呼吸3/4分需确认，当前按2分下限标注）");
     } else missing.add("氧合指数P/F（24h内）");
     // S/F screening pair (Rice 2007): SpO2 <= 97% only; >97% is not extrapolated.
     Double sf = pairedSf(rows, now);
@@ -399,6 +403,10 @@ final class OrganSofaRules {
       sofa = sofa == null ? u : Math.max(sofa, u);
     }
     if (sofa == null) missing.add("肌酐（24h内已核验）或完整24h尿量");
+    // Creatinine alone can underestimate renal SOFA when the 24h urine window is
+    // incomplete; label it instead of presenting the sub-score as complete.
+    else if (urine24 == null) missing.add("完整24h尿量窗（肾SOFA当前仅按肌酐，可能低估）");
+    else if (crea == null) missing.add("肌酐（24h内已核验，肾SOFA当前仅按尿量，可能低估）");
     boolean akiCandidate = "candidate".equals(aki.get("status"))
         || "candidate".equals(urine.get("status"))
         || Boolean.TRUE.equals(aki.get("historicalActive"));

@@ -8,6 +8,12 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.*;
 import org.springframework.stereotype.Component;
 
+/**
+ * Demo mode only: reads seeded observations from the business store collection
+ * {@code sepsis_clinical_observation}. That collection exists in neither SmartCare nor
+ * DataCenter (2026-12-25 audit M2); it is not a hospital source and must never be
+ * presented as one. Live reads go through {@link SmartCareClinicalDataProvider}.
+ */
 @Component
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
     name = "app.source.mode",
@@ -35,5 +41,10 @@ public class MongoClinicalDataProvider implements ClinicalDataProvider {
             .with(Sort.by(Sort.Direction.DESC, "eventTime"))
             .limit(2000),
         Observation.class);
+  }
+
+  @Override
+  public ClinicalDataResult result(String p, String e, Instant f, Instant a) {
+    return ClinicalDataResult.demo(observations(p, e, f, a));
   }
 }

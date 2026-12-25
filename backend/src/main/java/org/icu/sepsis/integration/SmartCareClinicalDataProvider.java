@@ -23,6 +23,13 @@ public class SmartCareClinicalDataProvider implements ClinicalDataProvider {
     return reader.observations(patientId, encounterId, department, from, asOf);
   }
 
+  @Override
+  public ClinicalDataResult result(
+      String patientId, String encounterId, Instant from, Instant asOf) {
+    String department = resolveDepartment(patientId);
+    return reader.observationsResult(patientId, encounterId, department, from, asOf);
+  }
+
   private String resolveDepartment(String patientId) {
     try {
       return reader.loadPatient(patientId).department;
