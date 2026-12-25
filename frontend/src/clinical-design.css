@@ -7,9 +7,9 @@
 .icu-embed{background:var(--clinical-canvas);color:var(--clinical-ink);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC',sans-serif}
 .icu-embed button,.icu-embed select,.icu-embed input{font-family:inherit}.icu-embed button{min-height:32px;border-radius:5px;box-shadow:none;transition:background .12s,border-color .12s}.icu-embed button:focus-visible,.icu-embed summary:focus-visible,.icu-embed input:focus-visible,.icu-embed select:focus-visible{outline:2px solid #1e6fd9;outline-offset:3px}.icu-embed button.primary{background:var(--clinical-blue);border-color:var(--clinical-blue)}
 .icu-embed .icu-tabs{background:white;border-bottom:1px solid var(--clinical-line);gap:4px;padding-top:6px;padding-bottom:0}.icu-embed .icu-tabs>button{border:0;border-bottom:3px solid transparent;border-radius:5px 5px 0 0;padding:12px 16px;box-shadow:none!important;color:#657a99}.icu-embed .icu-tabs>button.active,.icu-embed .icu-tabs>button.selected,.icu-embed .icu-tabs>button[aria-selected=true]{background:#eef4fe;color:#1e6fd9;border-bottom-color:#1493ff;color:#1493ff;font-weight:600}
-.workspace-main{padding-top:4px}.workspace-heading,.embedded-section-head.wb-head{min-height:42px;margin-bottom:16px!important;align-items:center}.workspace-heading h1,.embedded-section-head h1{font-size:15.5px!important;letter-spacing:0;font-weight:650;color:var(--clinical-ink)}.workspace-heading>div:first-child{gap:10px}.workspace-heading span{font-size:11px;color:var(--clinical-muted)}
+.workspace-main{padding-top:4px}.workspace-heading,.embedded-section-head.wb-head{min-height:42px;margin-bottom:16px!important;align-items:center}.workspace-heading h1,.embedded-section-head h1{font-size:15.5px!important;letter-spacing:0;font-weight:600;color:var(--clinical-ink)}.workspace-heading>div:first-child{gap:10px}.workspace-heading span{font-size:11px;color:var(--clinical-muted)}
 /* Overview: warning decision, next action, current observations, supporting evidence. */
-.icu-embed .sx-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:18px 20px!important;min-height:112px;margin-bottom:4px;border:1px solid var(--clinical-line);border-left:4px solid #9ba8bb;border-radius:7px;background:white}.icu-embed .sx-head::before,.icu-embed .sx-level-mark{display:none}.icu-embed .sx-head[data-level=critical]{border-left-color:var(--clinical-red);background:#fffafa}.icu-embed .sx-head[data-level=abnormal]{border-left-color:var(--clinical-amber);background:#fffdf5}.icu-embed .sx-head[data-level=unknown]{border-left-color:#8a99ae;background:white}.icu-embed .sx-head-main{align-items:flex-start;min-width:0}.icu-embed .sx-head-main>div{min-width:0;width:100%}.icu-embed .sx-head h1{font-size:18px;line-height:1.45;margin:4px 0 7px;font-weight:650}.icu-embed .sx-head[data-level=critical] h1{color:#d92d20}.icu-embed .sx-head[data-level=abnormal] h1{color:#b54708}.icu-embed .sx-head[data-level=unknown] h1{color:#596c87}.icu-embed .sx-key-evidence{max-width:940px;line-height:1.6;overflow-wrap:anywhere}.icu-embed .sx-head-side{max-width:290px;justify-content:flex-end;align-content:center;flex-wrap:wrap}.icu-embed .sx-head-side .sx-judge{width:100%;justify-content:flex-end;gap:8px}.icu-embed .sx-judge button{padding:6px 18px}.icu-embed .sx-pending{font-size:12px;min-height:30px}.sx-conclusion-label{color:#6c7b92;font-size:11px;letter-spacing:1px}.sx-warning-legend{padding:4px 2px;font-size:11.5px;gap:14px;color:#77879e}.sx-diagnosis-details{font-size:11px;margin:0 0 8px;padding-left:2px}
+.icu-embed .sx-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:18px 20px!important;min-height:112px;margin-bottom:4px;border:1px solid var(--clinical-line);border-left:4px solid #9ba8bb;border-radius:7px;background:white}.icu-embed .sx-head::before,.icu-embed .sx-level-mark{display:none}.icu-embed .sx-head[data-level=critical]{border-left-color:var(--clinical-red);background:#fffafa}.icu-embed .sx-head[data-level=abnormal]{border-left-color:var(--clinical-amber);background:#fffdf5}.icu-embed .sx-head[data-level=unknown]{border-left-color:#8a99ae;background:white}.icu-embed .sx-head-main{align-items:flex-start;min-width:0}.icu-embed .sx-head-main>div{min-width:0;width:100%}.icu-embed .sx-head h1{font-size:18px;line-height:1.45;margin:4px 0 7px;font-weight:600}.icu-embed .sx-head[data-level=critical] h1{color:#d92d20}.icu-embed .sx-head[data-level=abnormal] h1{color:#b54708}.icu-embed .sx-head[data-level=unknown] h1{color:#596c87}.icu-embed .sx-key-evidence{max-width:940px;line-height:1.6;overflow-wrap:anywhere}.icu-embed .sx-head-side{max-width:290px;justify-content:flex-end;align-content:center;flex-wrap:wrap}.icu-embed .sx-head-side .sx-judge{width:100%;justify-content:flex-end;gap:8px}.icu-embed .sx-judge button{padding:6px 18px}.icu-embed .sx-pending{font-size:12px;min-height:30px}.sx-conclusion-label{color:#6c7b92;font-size:11px;letter-spacing:1px}.sx-warning-legend{padding:4px 2px;font-size:11.5px;gap:14px;color:#77879e}.sx-diagnosis-details{font-size:11px;margin:0 0 8px;padding-left:2px}
 .icu-embed clinical-pathway{display:block;margin:4px 0 12px}.icu-embed .sx-overview .sx-vitals{border:1px solid var(--clinical-line);border-radius:6px;background:white;gap:0!important;overflow:hidden;margin:0 0 14px}.icu-embed .sx-overview .sx-tile{border:0;border-right:1px solid #e7ecf4!important;border-radius:0!important;padding:12px 13px!important;min-height:132px;background:white!important}.icu-embed .sx-overview .sx-tile:last-child{border-right:0!important}.icu-embed .sx-tile-name{font-size:11px}.icu-embed .sx-tile-value b{font-size:29px;line-height:1.2}.icu-embed .sx-tile-value small{font-size:11.5px}.icu-embed .sx-tile-foot,.icu-embed .sx-tile-sub{font-size:11.5px;line-height:1.4}.icu-embed .sx-spark{height:22px;margin:5px 0}.icu-embed mews-panel{display:block;margin:12px 0}.overview-review{padding:18px 20px;border:1px solid var(--clinical-line);border-top:3px solid #1e6fd9;border-radius:7px}.overview-review>h2{font-size:15px;margin-bottom:16px}.overview-review-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px}.overview-review-grid>section+section{border-left:1px solid #e8eff9;padding-left:24px}.overview-review h3{font-size:13px}.overview-bundle-link{margin:16px 0;padding-top:16px}
 /* Evidence: task toolbar and readable document rows, operational metadata stays folded. */
 .evidence-workspace .clinical-notes{display:block;background:white;border:1px solid var(--clinical-line)!important;border-radius:7px;padding:16px 18px!important}.evidence-workspace .clinical-notes>summary{border-bottom:1px solid #e8eff9;margin-bottom:12px;padding:0 0 12px!important;color:#334f7b!important}.note-filter{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0;color:#7887a0;font-size:11px}.note-filter label{display:flex;align-items:center;gap:10px}.note-filter input{min-height:32px;max-width:250px;width:230px;border:1px solid #d8e2f2;border-radius:5px;padding:6px 10px}.evidence-workspace table{width:100%;border-collapse:collapse}.evidence-workspace table th{font-size:11px!important;color:#7b8aa2;font-weight:500!important;padding:10px 12px;text-align:left}.evidence-workspace table td{border-bottom:1px solid #e8eff9;padding:13px 12px!important}.evidence-workspace table td:first-child{font-weight:600;color:#344d75}.evidence-workspace table td:last-child{width:100px}.evidence-workspace .note-sync-details{margin-top:10px}.evidence-workspace .note-directory-status{padding:10px 0}.note-ai-result{border-radius:6px}
@@ -49,8 +49,8 @@
   font-variant-numeric:tabular-nums}
 .icu-embed .icu-patient-context{background:#fff;border-bottom:1px solid var(--line)}
 .icu-embed .icu-patient-bar{min-height:52px;padding:10px 26px;border:0}
-.icu-embed .bed-badge{background:var(--navy);color:#fff;border-radius:7px;min-width:42px;height:28px;font-weight:800;font-size:14px}
-.icu-embed .icu-patient-left .name{font-size:18px;font-weight:700;color:var(--ink)}
+.icu-embed .bed-badge{background:var(--navy);color:#fff;border-radius:7px;min-width:42px;height:28px;font-weight:600;font-size:14px}
+.icu-embed .icu-patient-left .name{font-size:18px;font-weight:600;color:var(--ink)}
 .icu-embed .icu-patient-left .meta{font-size:13px;color:var(--mut)}
 .icu-embed .icu-context-kind{font-size:12px;color:var(--mut);background:#f1f5f9;border-radius:999px;padding:2px 10px}
 .icu-embed .icu-tabs{padding:0 26px;gap:4px;background:#fff;border-bottom:1px solid var(--line)}
@@ -63,13 +63,13 @@
 .icu-embed .card,.icu-embed .review-card{background:#fff;border:1px solid var(--line);border-radius:var(--r);
   padding:18px 20px;box-shadow:none}
 .icu-embed h2{font-size:15px;color:var(--ink)}
-.icu-embed button,.icu-embed .button{border-radius:8px;border-color:var(--line);color:var(--ink);font-weight:600}
+.icu-embed button,.icu-embed .button{border-radius:8px;border-color:var(--line);color:var(--ink);font-weight:500}
 .icu-embed button.primary,.icu-embed .button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
 .icu-embed button.primary:hover:not(:disabled){background:#1257b8;color:#fff}
 .icu-embed .segmented{display:inline-flex;background:#e4ecf5;border:0;border-radius:9px;padding:3px;gap:2px}
 .icu-embed .segmented button{border:0;background:transparent;border-radius:7px;padding:5px 14px;color:var(--mut);min-height:30px}
 .icu-embed .segmented button.selected,.icu-embed .segmented button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(14,42,71,.14)}
-.icu-embed .tag{border-radius:999px;font-size:11.5px;font-weight:650;padding:2px 9px;background:var(--blue-soft);color:var(--blue);border:0}
+.icu-embed .tag{border-radius:999px;font-size:11.5px;font-weight:600;padding:2px 9px;background:var(--blue-soft);color:var(--blue);border:0}
 .icu-embed .tag.danger{background:var(--red-soft);color:var(--red)}
 .icu-embed .tag.warning,.icu-embed .tag.warn{background:var(--amber-soft);color:var(--amber)}
 .icu-embed table th{font-size:11.5px;color:var(--mut);font-weight:600;background:transparent}
@@ -83,7 +83,7 @@
 .icu-embed .sx-head[data-level=critical]{border-left-color:var(--red);background:#fff}
 .icu-embed .sx-head[data-level=abnormal]{border-left-color:var(--amber);background:#fff}
 .icu-embed .sx-head[data-level=normal]{border-left-color:var(--mint)}
-.icu-embed .sx-head h1{font-size:22px;font-weight:750;color:var(--ink)}
+.icu-embed .sx-head h1{font-size:22px;font-weight:600;color:var(--ink)}
 .icu-embed .sx-head[data-level=critical] h1,.icu-embed .sx-head[data-level=abnormal] h1{color:var(--ink)}
 .icu-embed .sx-conclusion-label{font-size:11.5px;letter-spacing:.08em;color:var(--mut)}
 .icu-embed .sx-key-evidence{font-size:13px;color:var(--mut);line-height:1.65}
@@ -95,10 +95,10 @@
 .icu-embed .sx-overview .sx-tile:last-child{border-right:0}
 .icu-embed .sx-overview .sx-tile::before{display:none}
 .icu-embed .sx-tile-name{font-size:12px;color:var(--mut)}
-.icu-embed .sx-tile-name em{font-style:normal;font-weight:650;font-size:11.5px}
+.icu-embed .sx-tile-name em{font-style:normal;font-weight:600;font-size:11.5px}
 .icu-embed .sx-tile[data-level=critical] .sx-tile-name em{color:var(--red)}
 .icu-embed .sx-tile[data-level=abnormal] .sx-tile-name em{color:var(--amber)}
-.icu-embed .sx-tile-value b{font-size:29px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
+.icu-embed .sx-tile-value b{font-size:29px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
 .icu-embed .sx-tile[data-level=critical] .sx-tile-value b,
 .icu-embed .sx-tile[data-level=abnormal] .sx-tile-value b,
 .icu-embed .sx-tile[data-level=none] .sx-tile-value b{color:var(--ink)}
@@ -107,7 +107,7 @@
 .icu-embed .sx-tile[data-level=critical] .sx-spark path{stroke:var(--red)}
 .icu-embed .sx-tile[data-level=abnormal] .sx-spark path{stroke:#f79009}
 .icu-embed .sx-organ tr[data-level=critical] .sx-o-value,
-.icu-embed .sx-organ tr[data-level=abnormal] .sx-o-value{color:var(--ink);font-weight:650}
+.icu-embed .sx-organ tr[data-level=abnormal] .sx-o-value{color:var(--ink);font-weight:600}
 .icu-embed .overview-review{border-radius:var(--r);border-top:1px solid var(--line)}
 .icu-embed .workspace-assistant{border-radius:var(--r);border-top:3px solid var(--blue)}
 .icu-embed .ai-decision{border-radius:var(--r);border-top:3px solid var(--blue)}
@@ -171,13 +171,52 @@
 .icu-embed .sx-tile-name{font-size:12px}
 .icu-embed .sx-tile-foot,.icu-embed .sx-tile-sub{font-size:11.5px}
 .icu-embed .sx-overview .sx-tile{min-height:96px}
-.bundle-axis{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:14px 4px 4px}
-.bundle-axis:before{content:'';position:absolute;left:8%;right:8%;top:13px;height:3px;background:#d8e2f2;border-radius:2px}
-.bundle-node{position:relative;background:transparent;border:0;height:auto;padding:0 2px;text-align:center}
-.bundle-node i{display:grid;place-items:center;width:28px;height:28px;margin:0 auto;border-radius:50%;background:#1e6fd9;color:#fff;font-style:normal;font-weight:700;position:relative;z-index:1}
-.bundle-node[data-state=fail] i{background:#d92d20}
-.bundle-node[data-state=todo] i{background:#fff;border:2px solid #b54708;color:#b54708}
-.bundle-node[data-state=unknown] i{background:#fff;border:2px solid #93a3b8;color:#93a3b8}
-.bundle-node b{display:block;margin-top:8px;font-size:12.5px;font-weight:600;color:#26313f}
-.bundle-node span{display:block;color:#5c6b7f;font-size:11.5px}
-.bundle-node[data-state=todo] b{color:#b54708}
+/* Bundle 时间线：等宽网格，节点居中、标签与时间在节点下方居中，长标签换行不撑布局 */
+.bundle-axis{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:16px 0 2px}
+.bundle-axis:before{content:'';position:absolute;left:10%;right:10%;top:9px;height:2px;background:#d8e2f2;border-radius:1px}
+.bundle-node{position:relative;background:transparent;border:0;height:auto;min-height:0;padding:0 6px;text-align:center;font-weight:400}
+.bundle-node i{display:grid;place-items:center;width:20px;height:20px;margin:0 auto;border-radius:50%;background:#fff;border:1.5px solid #1e6fd9;color:#1e6fd9;font-style:normal;font-size:11px;font-weight:600;line-height:1;position:relative;z-index:1}
+.bundle-node[data-state=fail] i{background:#fef3f2;border-color:#f0b8b2;color:#d92d20}
+.bundle-node[data-state=todo] i{background:#fffaeb;border-color:#e8c48a;color:#b54708}
+.bundle-node[data-state=unknown] i{background:#fff;border-color:#c3ccd8;color:#93a3b8}
+.bundle-node b{display:block;margin-top:7px;font-size:13px;font-weight:500;line-height:1.45;color:#26313f;overflow-wrap:anywhere}
+.bundle-node span{display:block;margin-top:1px;color:#5c6b7f;font-size:12px;line-height:1.45}
+.bundle-node[data-state=fail] span{color:#d92d20}
+.bundle-node[data-state=todo] span{color:#b54708}
+
+/* ===== 字重/字号收档：与宿主原生页面一致，正文400、标题600、按钮500，粗体只留结论与关键数值 ===== */
+.icu-embed{font-size:13px;font-weight:400}
+.icu-embed .icu-patient-bar{min-height:46px;padding:8px 26px}
+.icu-embed .bed-badge{min-width:38px;height:26px;font-size:13px;font-weight:600}
+.icu-embed .icu-patient-left .name{font-size:15px;font-weight:600}
+.icu-embed .icu-patient-left .meta{font-size:12.5px;font-weight:400}
+.icu-embed .icu-tabs>button{min-height:38px;padding:8px 14px;font-size:13px;font-weight:400}
+.icu-embed .icu-tabs>button.active{font-weight:600}
+.icu-embed .icu-tab-badge{font-weight:500}
+.icu-embed h1{font-size:15px;font-weight:600}
+.icu-embed h2{font-size:14px;font-weight:600}
+.icu-embed h3{font-size:13px;font-weight:600}
+.icu-embed strong,.icu-embed b{font-weight:600}
+.icu-embed button,.icu-embed .button{font-size:13px;font-weight:500}
+.icu-embed .tag{font-weight:500}
+.icu-embed table th{font-weight:500}
+.icu-embed summary{font-weight:500}
+.icu-embed .sx-head h1{font-size:16px;font-weight:600}
+.icu-embed .sx-tile-value b{font-size:22px;font-weight:600}
+.icu-embed .review-card-title h2,.icu-embed .sx-overview .review-card-title h2{font-size:14px;font-weight:600;color:#26313f}
+.icu-embed .workspace-heading h1{font-size:15px;font-weight:600}
+.icu-embed .i5-next b,.icu-embed .i5-next strong{font-size:14px;font-weight:600}
+.icu-embed .i5-wkey{font-size:13px;font-weight:600}
+.icu-embed .wb-summary b{font-size:18px;font-weight:600}
+.icu-embed .wb .wb-kpi strong{font-size:22px;font-weight:600}
+.icu-embed .wb-ind-grid strong{font-size:20px;font-weight:600}
+.icu-embed .note-reader-head h2{font-size:15px;font-weight:600}
+.icu-embed .assistant-title{font-size:14px;font-weight:600}
+/* Bundle 复核页措施节点与概览时间线同规格 */
+.icu-embed .bundle-workspace .i5-acts li>i{width:20px;height:20px;line-height:20px;font-size:11px;font-weight:600;background:#fff;border:1.5px solid #1e6fd9;color:#1e6fd9}
+.icu-embed .bundle-workspace .i5-acts:before{left:9px;background:#d8e2f2}
+.icu-embed .i5-axis>span{font-size:12px;font-weight:500}
+.icu-embed .i5-axis>span b{font-weight:600}
+.icu-embed .sx-fold>summary,.icu-embed .feature-card>summary{font-size:13px;font-weight:500}
+.icu-embed .feature-card>summary strong{font-weight:500}
+.icu-embed .mews-card header strong{font-size:14px;font-weight:600}
