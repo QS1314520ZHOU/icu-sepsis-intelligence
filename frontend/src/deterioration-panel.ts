@@ -1,6 +1,8 @@
 import {localEvidenceTime} from './specialty-evidence-time';
 import {UserMessageError} from './user-message-error';
 import {SpecialtyPanel,SpecialtyPacket} from './specialty-panel';
+import {Anatomy3DViewer} from './anatomy/anatomy-3d-viewer';
+import type {AnatomyPick} from './anatomy/anatomy-types';
 import {Component,Input,Output,EventEmitter,OnChanges,OnDestroy,inject} from '@angular/core';
 import {BODY_MAP_CORE,BODY_MAP_GUIDES,BODY_MAP_REGIONS,BODY_MAP_SILHOUETTE,BODY_MAP_SILHOUETTE_TRANSFORM,organMapVisualState} from './organ-body-map';
 import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {Api,errorMessage} from './api';
@@ -10,12 +12,17 @@ interface Result {specialty?:SpecialtyPacket;specialtyError?:string;schemaVersio
  organs:{key:string;label:string;status:string;detail:string;evidence:unknown[];latestEvidence?:Point[]}[];
  aki:{combined?:{status:string;detail:string};status:string;detail:string;latest?:Point;comparison?:Point;peak?:Point;series?:Point[];candidateEvents?:unknown[];historicalCandidate?:boolean;comparisonBasis?:string;urineReason:string;excludedMeasurements:number;urine?:{detail:string;stageReference:number|null;windows:{hours:number;coveredHours:number;status:string;reason?:string;totalMl?:number;mlKgHour?:number}[]}};
  respiratory?:{points:Point[];unconfirmedPoints?:Point[];detail:string;sfRatio:number|null;missing:string[]};neurologic?:{rass:Point|null;detail:string};labEvidence?:Lab[];labReviewStatus?:string;}
-@Component({selector:'deterioration-panel',standalone:true,imports:[CommonModule,FormsModule,SpecialtyPanel],styleUrl:'./deterioration-panel.css',template:`
+@Component({selector:'deterioration-panel',standalone:true,imports:[CommonModule,FormsModule,SpecialtyPanel,Anatomy3DViewer],styleUrl:'./deterioration-panel.css',template:`
 <section class="multi-organ" aria-label="多器官恶化风险">
  <header><h2>多器官风险</h2><span>{{data?.summary || (busy?'读取中…':'待核对')}}</span></header>
  <p *ngIf="error" role="alert">{{error}}</p>
  @if(data;as d){
   <div class="organ-layout">
+   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small *ngIf="o.evidence.length">{{o.evidence.length}}项有效当前依据</small><small *ngIf="!o.evidence.length && o.latestEvidence?.length">无有效当前依据 · 有最新记录</small><small *ngIf="!o.evidence.length && !o.latestEvidence?.length">无可用观测</small></button></div>
+   <div class="organ-stage">
+    @if(!viewerFailed){<anatomy-3d-viewer [organs]="d.organs" [selected]="selected" [gender]="gender" (select)="onAnatomyPick($event)" (failed)="onViewerFailed($event)"/>}
+    @else{
+     <p class="viewer-fallback" role="status">三维模型加载失败，已切换为平面图。{{viewerError}}</p>
    <svg class="body-map" viewBox="0 0 260 580" role="img" aria-label="人体器官风险分布图">
     <defs><filter id="organ-heat-blur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="12"/></filter></defs>
     <path class="body-halo" [attr.d]="bodyPath" [attr.transform]="bodyTransform"/><path class="body-silhouette" [attr.d]="bodyPath" [attr.transform]="bodyTransform"/><path class="body-core" [attr.d]="bodyCore"/>
@@ -26,7 +33,8 @@ interface Result {specialty?:SpecialtyPacket;specialtyError?:string;schemaVersio
      <title>{{organ.label}} · {{statusText(organ.status)}}</title>
     </g>
    </svg>
-   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small *ngIf="o.evidence.length">{{o.evidence.length}}项有效当前依据</small><small *ngIf="!o.evidence.length && o.latestEvidence?.length">无有效当前依据 · 有最新记录</small><small *ngIf="!o.evidence.length && !o.latestEvidence?.length">无可用观测</small></button></div>
+    }
+   </div>
   </div>
   <div class="organ-detail" *ngIf="selectedDetail as o"><b>{{o.label}}</b><p>{{o.detail}}</p><div class="context-points historical" *ngIf="o.latestEvidence?.length"><span *ngFor="let p of o.latestEvidence"><b>最新 {{metric(p.code)}} {{p.value}} {{p.unit}}</b> · {{p.time | date:'yyyy-MM-dd HH:mm'}} · {{p.currentEvidence?'纳入当前判断':p.qualityStatus!=='valid'?'质量待核验':'超出当前时限，未纳入判断'}}</span></div></div>
   @if(selected==='respiratory' && d.respiratory;as r){<div class="context-points"><span *ngFor="let p of r.points"><b>{{metric(p.code)}} {{p.value}}</b> {{p.unit}} · {{p.time | date:'MM-dd HH:mm'}}</span><span *ngFor="let p of r.unconfirmedPoints">{{metric(p.code)}} {{p.value}} · {{p.unit || '单位待核对'}} · {{p.time | date:'MM-dd HH:mm'}} · 未纳入判断</span><span *ngIf="r.sfRatio!==null">S/F {{r.sfRatio | number:'1.0-1'}}</span></div><p>{{r.detail}}</p>}
@@ -46,8 +54,8 @@ interface Result {specialty?:SpecialtyPacket;specialtyError?:string;schemaVersio
  }
 </section>`,styles:[`.multi-organ{background:white;border:1px solid #d8e2f2;border-radius:6px;padding:16px;margin:12px 0;color:#2c4258}header{display:flex;gap:14px;align-items:center}h2{font-size:14px;margin:0}header span,p,summary{font-size:12px}header span,small{color:#5c6b7f}.organ-layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;align-items:center;margin:12px 0}.body-map{width:100%;max-height:280px}.body-silhouette{fill:#edf1f7;stroke:#bcc8d8;stroke-width:2}.organ-point{cursor:pointer;outline:none}.organ-halo{fill:#c6cfdd;stroke:#fff;stroke-width:2}.organ-core{fill:#8d9aab}.organ-point text{font-size:8px;font-weight:600;fill:#fff;pointer-events:none}.organ-point[data-state=review_required] .organ-halo{fill:#f3bf69}.organ-point[data-state=review_required] .organ-core{fill:#bc7410}.organ-point[data-state=no_observed_trigger] .organ-halo{fill:#73c29b}.organ-point[data-state=no_observed_trigger] .organ-core{fill:#278558}.organ-point.selected .organ-halo,.organ-point:focus .organ-halo{stroke:#385fae;stroke-width:3}.organ-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.organ-list button{display:grid;grid-template-columns:1fr auto;gap:5px 8px;text-align:left;border:1px solid #d8e2f2;border-radius:5px;background:#fafbfd;color:#526783;padding:9px 11px}.organ-list button[data-state=review_required]{background:#fff9ee;border-color:#ead9bc;color:#8b621f}.organ-list button[data-state=no_observed_trigger]{background:#f4faf7;border-color:#d7e9df}.organ-list button.selected{outline:2px solid #aec2ee;outline-offset:1px}.organ-list button b{font-size:11px;font-weight:500}.organ-list button[data-state=unknown] b{color:#78869a}.organ-list small{grid-column:1/-1}.organ-detail{padding:8px 10px;background:#f7f9fc;border-left:2px solid #a9bbd8}.organ-detail p{margin:4px 0;color:#687b96}.organ-detail:empty{display:none}small{font-size:10px}summary{cursor:pointer}.context-points{display:flex;gap:8px;flex-wrap:wrap;font-size:12px}.context-points span{padding:7px;background:#f5f8fe;border:1px solid #e2e9f6;border-radius:4px}.aki-content{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:center}.aki-content.no-chart{grid-template-columns:1fr}.aki-summary p{margin:6px 0}.creatinine-chart{min-width:0}.creatinine-chart svg{width:100%;height:110px}.lab-review{margin-top:12px;border-top:1px solid #e1e8f4;padding-top:10px}.lab-row{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 0;border-bottom:1px solid #edf1f8;font-size:12px}.lab-form{padding:12px;background:#eef4fe;display:flex;flex-wrap:wrap;gap:12px;font-size:12px}.lab-form label{display:flex;flex-direction:column;gap:6px}.lab-form input{padding:7px;border:1px solid #cedaf0;border-radius:4px}.lab-form div{display:flex;gap:8px;align-self:end}.lab-form button[type=submit]{background:#1e6fd9;border-color:#1e6fd9;color:white}button{cursor:pointer}button:disabled{cursor:default;opacity:.6}@media(max-width:800px){.organ-layout{grid-template-columns:140px minmax(0,1fr);gap:10px}.organ-list{grid-template-columns:1fr}}@media(max-width:600px){.organ-layout{grid-template-columns:100px minmax(0,1fr)}.organ-list button{padding:7px}.lab-row{align-items:start}.lab-form,.lab-form div{flex-direction:column}}`]})
 export class DeteriorationPanel implements OnChanges,OnDestroy {
- @Input()patientId='';@Input()encounterId='';@Input()asOf='';@Output() evidenceReviewed=new EventEmitter<void>();
- api=inject(Api);data:Result|null=null;error='';busy=false;selected='renal';private generation=0;private readonly draftKey=Symbol('lab-review');editing:Lab|null=null;observedAt='';reason='';saving=false;saveError='';
+ @Input()patientId='';@Input()encounterId='';@Input()asOf='';@Input()gender='';@Output() evidenceReviewed=new EventEmitter<void>();
+ api=inject(Api);data:Result|null=null;error='';busy=false;selected='renal';private generation=0;private readonly draftKey=Symbol('lab-review');viewerFailed=false;viewerError='';editing:Lab|null=null;observedAt='';reason='';saving=false;saveError='';
  get renalLabel(){const a=this.data?.aki;const status=a?.combined?.status;return status==='candidate'||(!status&&a?.status==='candidate')?'候选触发':status==='prior_candidate'||a?.historicalCandidate?'此前候选需复核':status==='no_observed_trigger'?'当前窗口未触发':!status&&a?.status==='not_triggered'?'末次未触发':'资料不足';}
  get canReview(){return this.api.has('DOCTOR')&&!this.api.nurseView;}
  get selectedDetail(){return this.data?.organs.find(o=>o.key===this.selected) || this.data?.organs[0] || null;}
@@ -59,7 +67,9 @@ export class DeteriorationPanel implements OnChanges,OnDestroy {
  isLineOutline(key:string,index:number){return key==='coagulation'||index===BODY_MAP_REGIONS[key]?.outlines.length-1;}
  get chart(){const ps=this.data?.aki.series || [];if(ps.length<2)return [];const from=Date.parse(ps[0].time),end=Date.parse(ps[ps.length-1].time);const min=Math.min(...ps.map(p=>p.value)),max=Math.max(...ps.map(p=>p.value));return ps.map((p,i)=>({p,label:ps.length<=12||i===0||i===ps.length-1||p.value===max,x:12+(Date.parse(p.time)-from)/Math.max(end-from,1)*616,y:88-(p.value-min)/Math.max(max-min,1)*72}));}
  async specialtyChanged(){const p=this.patientId,e=this.encounterId;await this.load();if(p===this.patientId&&e===this.encounterId)this.evidenceReviewed.emit();}
- ngOnChanges(){this.cancel();this.saving=false;void this.load();}ngOnDestroy(){this.generation++;this.cancel();}
+ onAnatomyPick(pick:AnatomyPick|null){if(pick)this.selected=pick.system;}
+ onViewerFailed(message:string){this.viewerFailed=true;this.viewerError=message;}
+ ngOnChanges(){this.viewerFailed=false;this.viewerError='';this.cancel();this.saving=false;void this.load();}ngOnDestroy(){this.generation++;this.cancel();}
  edit(lab:Lab){this.editing=lab;this.observedAt=localEvidenceTime(lab.observedAt || undefined);this.reason='';this.saveError='';this.api.aiDrafts.add(this.draftKey);}
  cancel(){this.editing=null;this.api.aiDrafts.delete(this.draftKey);}
  async save(accepted:boolean){const lab=this.editing;if(!lab||!this.canReview||!this.reason.trim()||this.saving)return;const g=this.generation;this.saving=true;this.saveError='';try{await this.api.post('/patients/'+encodeURIComponent(this.patientId)+'/deterioration/lab-reviews',{encounterId:this.encounterId,sourceRecordId:lab.sourceRecordId,parameterCode:lab.parameterCode,fingerprint:lab.fingerprint,expectedId:lab.reviewId || null,accepted,observedAt:accepted?new Date(this.observedAt).toISOString():null,reason:this.reason.trim()});if(g!==this.generation)return;this.cancel();this.saving=false;await this.load();this.evidenceReviewed.emit();}catch(e){if(g===this.generation)this.saveError=errorMessage(e);}finally{if(g===this.generation)this.saving=false;}}

@@ -58,7 +58,7 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
 @Component({
   selector: 'sepsis-panel', standalone: true, imports: [DataQualityPanel,RenalMedicationPanel,DeteriorationPanel,AiDecisionPanel,ClinicalPathway,MewsPanel,UnverifiedReports,CommonModule, FormsModule, ClinicalTrends, UiIcon, Icu05Card, AiAssistCard],
   template: `<section class="clinical-review sx-overview" aria-label="患者脓毒症概览" [attr.aria-busy]="loading" [class.nurse-first]="nurseFirst">
-    @if(data?.available){@defer(on immediate){<deterioration-panel [patientId]="patientId" [encounterId]="encounterId" [asOf]="data!.asOf" (evidenceReviewed)="onEvidenceReviewed()"/>}}
+    @if(data?.available){@defer(on immediate){<deterioration-panel [patientId]="patientId" [encounterId]="encounterId" [gender]="gender" [asOf]="data!.asOf" (evidenceReviewed)="onEvidenceReviewed()"/>}}
     <div class="sx-workbench-bar" aria-label="工作台导航">
       <div class="sx-workbench-title"><ui-icon name="activity"/><strong>脓毒症工作台</strong><span>患者评估与处置</span></div>
       <nav aria-label="概览快捷入口"><button type="button" (click)="overviewOnly ? openBundle.emit() : navigateStep('bundle')"><ui-icon name="clipboard"/>Bundle 记录</button><button type="button" (click)="openTrends.emit()"><ui-icon name="chart"/>趋势查看</button><button type="button" class="sx-ai-entry" *ngIf="canAssist" (click)="overviewOnly ? openAssistant.emit() : openAi()"><ui-icon name="file"/>AI 辅助</button></nav>
@@ -238,6 +238,7 @@ export class SepsisPanel implements OnChanges, OnDestroy {
   @Output() openAssistant = new EventEmitter<void>();
   @Input() patientId = '';
   @Input() encounterId = '';
+  @Input() gender = '';
   @Output() openTrends = new EventEmitter<void>();
   @Output() openEvidence = new EventEmitter<void>();
   @Output() openAlerts = new EventEmitter<void>();

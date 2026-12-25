@@ -16,6 +16,7 @@ bootstrapApplication(App, {
   providers: [
     provideHttpClient(withInterceptors([authInterceptor])),
     provideRouter([
+      { path: 'anatomy-demo', loadComponent: () => import('./anatomy/anatomy-demo').then(m => m.AnatomyDemo) },
       { path: 'embed', loadComponent: () => import('./embed-workspace').then(m => m.EmbedWorkspace) },
       { path: 'login', loadComponent: () => import('./pages/login').then(m => m.Login) },
       { path: 'overview', loadComponent: () => import('./pages/overview').then(m => m.Overview), canActivate: [authGuard] },

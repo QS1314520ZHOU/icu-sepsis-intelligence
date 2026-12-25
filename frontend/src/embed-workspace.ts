@@ -102,7 +102,7 @@ interface HostPatientSession extends Session {
 
       <section class="icu-body workspace-body" [class.with-assistant]="canAssist && aiOpen">
        <div class="workspace-main">
-        @if(view==='risk'){@defer(on immediate){<sepsis-panel [patientId]="p.id" [encounterId]="p.encounterId" [overviewOnly]="true" (openBundle)="setView('bundle')" (openAssistant)="aiOpen=true" (status)="onStatus($event)"
+        @if(view==='risk'){@defer(on immediate){<sepsis-panel [patientId]="p.id" [encounterId]="p.encounterId" [gender]="gender" [overviewOnly]="true" (openBundle)="setView('bundle')" (openAssistant)="aiOpen=true" (status)="onStatus($event)"
           (openTrends)="openTrendHistory()" (openEvidence)="openRecords()" (openAlerts)="setView('alerts')" (openTasks)="openTasksView()" />}}
         @if(view==='trends'){@defer(on immediate){<timeline-workspace [patientId]="p.id" [encounterId]="p.encounterId" (openEvidence)="openRecords()"/>}}
         @if(view==='records'){@defer(on immediate){<evidence-workspace [patientId]="p.id" [encounterId]="p.encounterId"/>}}
