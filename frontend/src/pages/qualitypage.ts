@@ -11,7 +11,6 @@ import { WardBoard } from '../ward-board';
   imports: [CommonModule, RouterLink, WardBoard, AlertReviewStatsPanel, QualityLocalReports],
   template: `<div class="pagehead">
       <div>
-        <p class="eyebrow">QUALITY & TRACEABILITY</p>
         <h1>质控分析</h1>
         <p class="muted">最近 24 小时 · 按任务触发时间归属</p>
       </div>
@@ -51,7 +50,6 @@ import { WardBoard } from '../ward-board';
       </div>
       <div class="workspace quality-visuals">
         <section class="card">
-          <p class="eyebrow">EXECUTION DISTRIBUTION</p>
           <h2>适用任务执行分布</h2>
           <p class="muted small">
             同一 24h 窗口 · 单位：项 · 五类互斥，相加等于分母 {{ q.denominator }}
@@ -98,7 +96,6 @@ import { WardBoard } from '../ward-board';
           </div>
         </section>
         <section class="card">
-          <p class="eyebrow">RECONCILED COUNTS</p>
           <h2>统计明细</h2>
           <div class="tablewrap">
             <table class="quality-table">

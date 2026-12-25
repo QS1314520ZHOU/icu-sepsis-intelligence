@@ -15,7 +15,6 @@ import { AiBrief } from '../ai-assist';
   imports: [CommonModule, FormsModule, RouterLink, UiIcon, AiBriefView, WardPriorityPanel, AlertReviewStatsPanel],
   template: `<header class="embedded-section-head" *ngIf="embedded"><h1><ui-icon name="bell"/>预警处理</h1><div class="al-scope" role="group" aria-label="预警范围"><button type="button" [class.on]="scope === 'patient'" [attr.aria-pressed]="scope === 'patient'" (click)="setScope('patient')">本患者</button><button type="button" [class.on]="scope === 'department'" [attr.aria-pressed]="scope === 'department'" (click)="setScope('department')">全科室</button></div><button (click)="load()" [disabled]="busy"><ui-icon name="refresh"/>刷新</button></header><div class="pagehead">
       <div>
-        <p class="eyebrow">ALERT REVIEW CENTER</p>
         <h1>预警处置中心</h1>
       </div>
       <button (click)="load()" [disabled]="busy">刷新</button>

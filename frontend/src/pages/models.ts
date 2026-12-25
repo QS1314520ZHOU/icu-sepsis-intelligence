@@ -7,7 +7,6 @@ import { text } from '../presentation';
   imports: [CommonModule],
   template: `<div class="pagehead">
       <div>
-        <p class="eyebrow">MODEL SAFETY & AVAILABILITY</p>
         <h1>模型与运行状态</h1>
       </div>
       <button (click)="load()">刷新状态</button>

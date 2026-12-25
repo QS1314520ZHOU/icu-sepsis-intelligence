@@ -104,7 +104,7 @@ interface HostPatientSession extends Session {
         @if(view==='screening'){@defer(on immediate){<department-screening/>}}
         @if (view === 'ward') { @defer (on immediate) { <ward-board [currentPatientId]="p.id" /> } @placeholder { <p role="status">正在载入科室质控…</p> } }
         <ng-container *ngIf="view === 'alerts'">
-          <header class="workspace-heading action-heading"><div><h1>预警与处置</h1><span>触发依据 → 医生复核 → 执行跟踪</span></div></header><nav class="action-tabs" aria-label="处理队列"><button [class.selected]="actionView==='alerts'" (click)="setActionView('alerts')">待复核预警</button><button [class.selected]="actionView==='tasks'" (click)="setActionView('tasks')">执行任务</button></nav>
+          <header class="workspace-heading action-heading"><div><h1>预警与处置</h1></div></header><nav class="action-tabs" aria-label="处理队列"><button [class.selected]="actionView==='alerts'" (click)="setActionView('alerts')">待复核预警</button><button [class.selected]="actionView==='tasks'" (click)="setActionView('tasks')">执行任务</button></nav>
           <patient-alerts *ngIf="actionView==='alerts'" [embedded]="true" [patientId]="p.id" (openEvidence)="openRecords()" (changed)="refreshStatus()" />
           <div id="icu-tasks" *ngIf="actionView==='tasks'"><patient-bundles [embedded]="true" (openEvidence)="openRecords()" (changed)="refreshStatus()" /></div>
         </ng-container>

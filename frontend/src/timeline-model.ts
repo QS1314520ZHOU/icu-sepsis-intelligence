@@ -21,10 +21,10 @@ export function buildTrack(code:string,rows:Observation[],from:number,to:number)
  const selected=rows.filter(o=>o.parameterCode===code),knownUnits=[...new Set(selected.map(o=>o.unit).filter(Boolean))];
  const unit=units[code]||(code.startsWith('MAP')||code.startsWith('SBP')||code.startsWith('DBP')?'mmHg':knownUnits.length===1?knownUnits[0]!:'');
  const [min,max]=ranges[code]||(code.match(/^(MAP|SBP|DBP)/)?[10,300]:[-1e6,1e6]);
- const m:Measure={code,label:metricName(code),unit,color:'#1769d6',min,max,gapMinutes:code==='TEMP'?270:150};
+ const m:Measure={code,label:metricName(code),unit,color:'#1e6fd9',min,max,gapMinutes:code==='TEMP'?270:150};
  const points=unit?pointsFor(rows,m,from,to):[];
  const candidates=unit?selected.filter(o=>(o.clinicalUse==='context_only'||o.encounterLinkStatus==='unconfirmed')&&o.unit===unit&&o.value!=null&&Number.isFinite(o.value)&&o.value>=min&&o.value<=max&&Date.parse(o.eventTime)>=from&&Date.parse(o.eventTime)<=to&&(!o.ingestTime||Date.parse(o.ingestTime)<=to)):[];
  const all=[...points,...candidates],values=all.map(o=>o.value!);const lo=values.length?Math.min(...values):0,hi=values.length?Math.max(...values):1,pad=Math.max((hi-lo)*.15,code==='TEMP'||code==='LACTATE'?.3:1);
- return{code,label:m.label,unit,kind:labCodes.has(code)?'lab':'vital',color:code==='LACTATE'?'#9c4760':code==='TEMP'?'#a66b25':'#1769d6',points,candidates,segments:labCodes.has(code)?[]:segments(points,m.gapMinutes).map(s=>envelope(s,from,to)),low:lo-pad,high:hi+pad,excluded:selected.length-all.length};
+ return{code,label:m.label,unit,kind:labCodes.has(code)?'lab':'vital',color:code==='LACTATE'?'#9c4760':code==='TEMP'?'#a66b25':'#1e6fd9',points,candidates,segments:labCodes.has(code)?[]:segments(points,m.gapMinutes).map(s=>envelope(s,from,to)),low:lo-pad,high:hi+pad,excluded:selected.length-all.length};
 }
 export function nearest(points:Observation[],at:number){return points.reduce<Observation|undefined>((a,b)=>!a||Math.abs(Date.parse(b.eventTime)-at)<Math.abs(Date.parse(a.eventTime)-at)?b:a,undefined);}

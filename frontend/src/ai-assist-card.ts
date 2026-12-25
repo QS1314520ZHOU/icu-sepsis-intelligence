@@ -30,7 +30,6 @@ interface Turn { q: string; brief: AiBrief | null; error: string; busy: boolean;
         <p class="review-inline-error" *ngIf="t.error">{{ t.error }}</p>
         @if(t.brief){@defer(on immediate){<ai-brief-view [brief]="t.brief" [dataAsOf]="dataAsOf" [single]="true" />}}
       </div>
-      <div class="ai-suggest" *ngIf="!turns.length"><button type="button" *ngFor="let s of starters" (click)="question = s; ask()">{{ s }}</button></div>
       <form class="ai-ask" (ngSubmit)="ask()">
         <input name="q" [(ngModel)]="question" maxlength="300" placeholder="输入问题" aria-label="向 AI 提问" [disabled]="asking"/>
         <button class="primary" [disabled]="asking || !question.trim()">{{ asking ? '…' : '提问' }}</button>
@@ -54,7 +53,6 @@ export class AiAssistCard implements OnChanges {
   busy: AiKind | null = null;
   error = '';
   readonly kinds = patientKinds;
-  readonly starters = ['抗菌药和血培养的先后顺序？', '休克判定依据是什么？', '还缺哪些检查或记录？', '近 24 小时最需要警惕的变化？'];
   turns: Turn[] = []; question = ''; asking = false;
   private generation = 0;
   private lastKey = '';

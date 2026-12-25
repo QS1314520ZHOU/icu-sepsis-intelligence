@@ -69,7 +69,6 @@ interface Row { code: string; name: string; cells: (Cell | null)[]; }
           <td *ngFor="let c of r.cells" [attr.data-tone]="c?.tone || 'none'" [title]="c?.tip || ''" [attr.aria-label]="r.name + ' ' + (c ? toneLabel[c.tone] + ' ' + (c.tip || '') : '无')"><ng-container *ngIf="c"><b>{{ c.mark }}</b></ng-container></td>
         </tr></tbody>
       </table>
-      <p class="i5-legend" aria-label="图例" title="各时窗均自 T0 起独立判定；悬停单元格查看依据与时间"><span data-tone="done"><b>✓</b>完成</span><span data-tone="fail"><b>×</b>未完成</span><span data-tone="wait"><b>待</b>时窗未结束</span><span data-tone="none"><b>—</b>无法判定</span><span data-tone="flag"><b>异常</b>触发项成立</span></p>
     </ng-template>
     </ng-container>
     @defer (on idle) { <icu05-override-panel [data]="data" (changed)="acceptOverrides($event)"/> }

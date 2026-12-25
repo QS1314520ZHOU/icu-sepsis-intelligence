@@ -11,7 +11,6 @@ import { text } from '../presentation';
   imports: [CommonModule, FormsModule, RouterLink, UiIcon],
   template: `<header class="embedded-section-head sub" *ngIf="embedded"><h2><ui-icon name="clipboard"/>执行任务</h2><button (click)="load()" [disabled]="busy"><ui-icon name="refresh"/>刷新</button></header><div class="pagehead">
       <div>
-        <p class="eyebrow">BUNDLE WORKFLOW</p>
         <h1>Bundle 任务工作台</h1>
       </div>
       <button (click)="load()" [disabled]="busy">刷新</button>

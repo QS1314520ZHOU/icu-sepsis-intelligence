@@ -8,7 +8,6 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
   imports: [CommonModule, RouterLink],
   template: `<div class="pagehead">
       <div>
-        <p class="eyebrow">SEPSIS INTELLIGENCE</p>
         <h1>脓毒症风险总览</h1>
         <p class="muted">优先处理待复核预警与任务。</p>
       </div>
@@ -36,7 +35,6 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
         <section class="card">
           <div class="section-head">
             <div>
-              <p class="eyebrow">BEDSIDE SNAPSHOT</p>
               <h2>患者观察表</h2>
             </div>
             <a routerLink="/patients">全部患者 →</a>
@@ -90,7 +88,6 @@ import { Api, errorMessage, Page, Patient, Alert, Task } from '../api';
           <p class="muted small">数值下方为事件时间。</p>
         </section>
         <section class="card work-queue">
-          <p class="eyebrow">NEXT ACTION</p>
           <h2>待处理工作队列</h2>
           <div class="queue-heading">
             <strong>01 · 预警复核</strong

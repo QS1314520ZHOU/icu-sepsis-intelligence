@@ -34,14 +34,14 @@ export interface Icu05Board {
     <div class="review-loading" *ngIf="busy && !b" role="status"><span class="spinner"></span>正在按 ICU-05 规则重算科室病例…</div>
     <ng-container *ngIf="b">
       <div class="wb-summary" aria-label="统计概况"><span>入科 <b>{{b.screened}}</b></span><span>纳入分母 <b>{{b.denominator}}</b></span><span>候选条件待核对 <b>{{b.classificationUnknown || 0}}</b></span><span *ngIf="b.manualReviews as r">人工覆盖 <b>{{r.reviewedCases}}/{{r.denominator}}</b></span></div>
-      <div class="section-caption"><h2>Bundle 时效</h2><span>达标 / 可判定病例</span></div><div class="wb-kpis">
+      <div class="section-caption"><h2>Bundle 时效</h2></div><div class="wb-kpis">
         <div class="wb-kpi" *ngFor="let w of b.windows" [attr.data-tone]="tone(w.rate)">
           <span class="wb-kpi-k">{{ w.key }} 完成率</span>
-          <div class="wb-rate-chart" [attr.aria-label]="w.key+'完成率 '+pct(w.rate)"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="#e8edf5" stroke-width="5"/><circle *ngIf="w.rate!==null" cx="32" cy="32" r="27" fill="none" stroke="#1769d6" stroke-width="5" pathLength="100" [attr.stroke-dasharray]="ratePercent(w.rate)+' 100'" transform="rotate(-90 32 32)"/></svg><strong>{{ pct(w.rate) }}</strong></div>
+          <div class="wb-rate-chart" [attr.aria-label]="w.key+'完成率 '+pct(w.rate)"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="#e8edf5" stroke-width="5"/><circle *ngIf="w.rate!==null" cx="32" cy="32" r="27" fill="none" stroke="#1e6fd9" stroke-width="5" pathLength="100" [attr.stroke-dasharray]="ratePercent(w.rate)+' 100'" transform="rotate(-90 32 32)"/></svg><strong>{{ pct(w.rate) }}</strong></div>
           <small>{{ w.met }}/{{ w.met + w.notMet }} 例<ng-container *ngIf="w.inProgress"> · 进行中 {{ w.inProgress }}</ng-container><ng-container *ngIf="w.unknown"> · 无法判定 {{ w.unknown }}</ng-container></small>
           <div class="wb-distribution" role="img" [attr.aria-label]="w.key+'：达标'+w.met+'，未达标'+w.notMet+'，进行中'+w.inProgress+'，无法判定'+w.unknown"><span class="met" [style.width.%]="share(w,w.met)"></span><span class="not-met" [style.width.%]="share(w,w.notMet)"></span><span class="progress" [style.width.%]="share(w,w.inProgress)"></span><span class="unknown" [style.width.%]="share(w,w.unknown)"></span></div>
         </div>
-      </div><div class="wb-chart-legend"><span class="met">达标</span><span class="not-met">未达标</span><span class="progress">进行中</span><span class="unknown">无法判定</span></div>
+      </div>
       <div class="review-card wb-ind">
         <div class="review-card-title"><h2>救治过程指标</h2></div>
         <div class="wb-ind-grid">

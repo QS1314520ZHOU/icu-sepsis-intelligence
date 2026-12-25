@@ -84,7 +84,6 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
         <button class="sx-refresh" (click)="load()" [disabled]="loading" [class.spin]="loading" aria-label="刷新数据" [title]="loading ? '读取中…' : (updatedAt ? '每60秒查询；上次查询 ' + (updatedAt | date:'HH:mm:ss') + '，点击立即刷新' : '刷新')"><ui-icon name="refresh"/><span *ngIf="updatedAt">{{ updatedAt | date:'HH:mm:ss' }}</span></button>
       </div>
     </header>
-    <details class="sx-warning-legend"><summary>图例</summary>顶部预警：<span class="shock">红 · 休克风险</span><span class="review">橙 · 需复评</span><span>灰 · 未触发或资料不足，以文字为准</span></details>
     <details class="sx-diagnosis-details" *ngIf="data?.recordedDiagnosis as diagnosis"><summary>查看诊断依据</summary><p class="sx-diagnosis-meta">{{diagnosis.source}} · 记录时间待核对</p><p class="sx-diagnosis-text">{{diagnosis.text}}</p></details>
     <form class="sx-judge-box" *ngIf="judge && pendingAlert" (ngSubmit)="submitJudge()" [attr.data-action]="judge">
       <p class="sx-judge-q"><b>{{ judge === 'confirm' ? '确认' : '排除' }}预警</b><span>{{ pendingAlert.trigger || pendingAlert.reason }}</span></p>
@@ -95,7 +94,7 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
         <button class="primary" [disabled]="judgeBusy || !judgeReason">{{ judgeBusy ? '保存中…' : '提交' }}</button>
       </div>
       <p class="review-inline-error" *ngIf="judgeError" role="alert">{{ judgeError }}</p>
-      <small class="sx-judge-hint">{{ judge === 'reject' ? '排除后同类预警 6 小时内不再提示；' : '' }}保存操作者、时间和前后状态。</small>
+      <small class="sx-judge-hint" *ngIf="judge === 'reject'">排除后同类预警 6 小时内不再提示</small>
     </form>
     <div class="review-state" role="alert" *ngIf="error || (data && !data.available)"><ui-icon name="info"/><strong>数据暂不可用</strong><span>{{ error || data?.message || '请刷新重试' }}</span></div>
     <div class="review-loading" *ngIf="loading && !data" role="status"><span class="spinner"></span>正在读取当前患者…</div>

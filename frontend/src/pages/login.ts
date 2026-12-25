@@ -8,7 +8,6 @@ import { Api, errorMessage } from '../api';
   imports: [FormsModule, CommonModule],
   template: `<main class="login">
     <div class="brandmark">ICU</div>
-    <p class="eyebrow">SEPSIS INTELLIGENCE</p>
     <h1>重症临床风险工作台</h1>
     <form (ngSubmit)="login()">
       <label

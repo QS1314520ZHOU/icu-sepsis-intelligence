@@ -22,7 +22,6 @@ const sheetOrder = ['MAP_IBP','SBP_IBP','DBP_IBP','MAP_NIBP','SBP_NIBP','DBP_NIB
   template: `<a *ngIf="!embedded" class="back" routerLink="/patients">← 患者列表</a>
     <div class="pagehead" *ngIf="!embedded">
       <div>
-        <p class="eyebrow">PATIENT EVIDENCE WORKSPACE</p>
         <h1>
           {{ patient?.label || '患者详情' }}
           <span class="tag" *ngIf="patient">{{ patient.bed }} 床 · 模拟</span>
@@ -88,7 +87,7 @@ const sheetOrder = ['MAP_IBP','SBP_IBP','DBP_IBP','MAP_NIBP','SBP_NIBP','DBP_NIB
     <div class="workspace records-workspace" [class.embedded-records]="embedded" *ngIf="!error && (!embedded || mode !== 'chart')">
       <section class="card">
         <div class="sx-sheet-wrap" *ngIf="embedded && mode === 'sheet'">
-          <div class="record-meta"><span><ui-icon name="clock"/>{{ asOf | date:'MM-dd HH:mm' }} 读取 · {{ bucketLabel }}一列，取该时段最后一次记录</span><span class="sx-legend"><i class="crit"></i>危急<i class="abn"></i>异常<i class="cand"></i>归属未确认</span></div>
+          <div class="record-meta"><span><ui-icon name="clock"/>{{ asOf | date:'MM-dd HH:mm' }} 读取</span></div>
           <p class="error" role="alert" *ngIf="recordsError">{{ recordsError }}</p>
           <div class="read-limit" *ngIf="observations.length>=2000"><ui-icon name="info"/>当前读取可能截断，不代表所选时段完整记录。</div>
           <div class="chart-loading" *ngIf="loadingRecords" role="status"><span class="spinner"></span>正在读取记录…</div>
