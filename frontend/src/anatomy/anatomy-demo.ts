@@ -55,7 +55,12 @@ import type { AnatomyOrganState, AnatomyPick } from './anatomy-types';
     nav button{display:flex;justify-content:space-between;text-align:left;padding:9px 11px}
     nav button.on{outline:2px solid #aec2ee}
     nav button b{font-weight:500;font-size:12px;color:#526783}
-    nav button[data-state=review_required]{background:#fff9ee;border-color:#ead9bc}
+    nav button[data-state=review_required]{background:#fff9ee;border-color:#ead9bc;border-left:3px solid #e8901c}
+    nav button[data-state=review_required] b{color:#b96a08}
+    nav button[data-state=no_observed_trigger]{background:#f4faf7;border-color:#d7e9df;border-left:3px solid #1a9c5b}
+    nav button[data-state=no_observed_trigger] b{color:#1c7a47}
+    nav button[data-state=unknown]{border-left:3px solid #c3cedd}
+    nav button[data-state=unknown] b{color:#78869a}
     aside{border:1px solid #d6e2f0;border-radius:6px;padding:14px;background:#fff}
     .note{color:#64788d;line-height:1.6}
     @media(max-width:900px){.layout{grid-template-columns:1fr}nav{grid-template-columns:repeat(3,1fr)}}

@@ -81,8 +81,6 @@ function fetchModel(url: string, onProgress: (pct: number) => void): Promise<Arr
           <button type="button" *ngIf="pickedMesh && !hiddenMeshes.has(pickedMesh)" (click)="hidePicked()">隐藏该器官</button>
           <button type="button" *ngIf="hiddenMeshes.size" (click)="restoreHidden()">恢复器官</button>
         </span>
-      </div>
-      <div class="toolbar" *ngIf="!loading && !mechanismActive">
         <span class="group layers" role="group" aria-label="图层">
           <button type="button" *ngFor="let layer of layers" [class.on]="layerOn[layer.key]"
             [attr.aria-pressed]="layerOn[layer.key]" (click)="toggleLayer(layer.key)">{{ layer.label }}</button>
@@ -98,7 +96,8 @@ function fetchModel(url: string, onProgress: (pct: number) => void): Promise<Arr
       </div>
       <p class="picked" *ngIf="pickedLabel && !mechanismActive">已选：{{ pickedLabel }}<span *ngIf="systemNote"> · {{ systemNote }}</span></p>
       <p class="picked" *ngIf="supplementFailed && !mechanismActive">补充结构（肺叶/肝肾血管）加载失败，已显示基础模型</p>
-      <p class="attribution">{{ attribution }}</p>
+      <div class="source-row"><button type="button" class="source-btn" [attr.aria-expanded]="showAttribution" (click)="showAttribution = !showAttribution">模型来源</button></div>
+      <p class="attribution-pop" *ngIf="showAttribution" role="note">{{ attribution }}</p>
     </div>`,
 })
 export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
@@ -122,6 +121,7 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
   layers = ANATOMY_LAYERS;
   layerOn: Record<AnatomyLayerKey, boolean> = { skin: true, muscles: false, skeleton: false, organs: true, vessels: true, nerves: true };
   attribution = ANATOMY_ATTRIBUTION;
+  showAttribution = false;
   /** 凝血局部机制示意开关（默认全身血管定位；机制图不接收患者状态） */
   mechanismMode = false;
   supplementFailed = false;
@@ -146,6 +146,7 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
   private downAt: { x: number; y: number } | null = null;
   private loadedGender: string | null = null;
   private viewReady = false;
+  private prevSelected = '';
   private tearingDown = false;
 
   get systemNote(): string {
@@ -162,7 +163,12 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
       void this.init();
       return;
     }
-    if (this.scene) { this.applyState(); this.resize(); }
+    if (this.scene) {
+      this.applyState(); this.resize();
+      // 仅当前系统模式下切换系统必须重新取景，否则相机停留在上一器官近景、新系统在画外呈空白
+      if (this.onlySystem && this.selected !== this.prevSelected) this.focusSystem();
+    }
+    this.prevSelected = this.selected;
   }
 
   ngOnDestroy(): void {
@@ -406,14 +412,15 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
 
       if (owner && statusByKey.has(owner)) {
         const status = statusByKey.get(owner)!;
+        // 状态色全系统生效（不只选中系统），选中时加强；资料不足中性灰，绝不显正常绿
         if (status === 'review_required') {
           mat.emissive = new THREE.Color(STATUS_HIGHLIGHT.review_required);
-          mat.emissiveIntensity = inSystem ? 0.38 : 0.22;
-        } else if (status === 'no_observed_trigger' && inSystem) {
+          mat.emissiveIntensity = inSystem ? 0.38 : 0.24;
+        } else if (status === 'no_observed_trigger') {
           mat.emissive = new THREE.Color(STATUS_HIGHLIGHT.no_observed_trigger);
-          mat.emissiveIntensity = 0.16;
-        } else if (status === 'unknown' && inSystem) {
-          mat.color.lerp(new THREE.Color(STATUS_HIGHLIGHT.unknown), 0.55); // 资料不足去饱和为中性灰
+          mat.emissiveIntensity = inSystem ? 0.18 : 0.1;
+        } else if (status === 'unknown') {
+          mat.color.lerp(new THREE.Color(STATUS_HIGHLIGHT.unknown), inSystem ? 0.55 : 0.35);
         }
       }
       if (name === this.pickedMesh) {
@@ -459,11 +466,11 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
 
   setView(view: 'front' | 'back' | 'left' | 'right'): void {
     if (!this.camera) return;
-    const target = { x: 0, y: 0.92, z: 0 };
-    const dist = 2.6;
+    const target = { x: 0, y: 0.9, z: 0 };
+    const dist = 3.0; // FOV38 下人体高约占画布 88%，旋转不裁切
     const pos = {
-      front: [0, 0.98, dist], back: [0, 0.98, -dist],
-      left: [-dist, 0.98, 0], right: [dist, 0.98, 0],
+      front: [0, 0.94, dist], back: [0, 0.94, -dist],
+      left: [-dist, 0.94, 0], right: [dist, 0.94, 0],
     }[view];
     this.camera.position.set(pos[0], pos[1], pos[2]);
     this.controls.target.set(target.x, target.y, target.z);
@@ -503,7 +510,8 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
-    const dist = Math.max(size.x, size.y) * 2.4 + 0.35;
+    const fitHeight = Math.max(size.y, size.x / Math.max(this.camera.aspect, 0.5));
+    const dist = fitHeight / (2 * Math.tan((this.camera.fov * Math.PI) / 360)) * 1.3 + 0.05;
     this.controls.target.copy(center);
     this.camera.position.set(center.x, center.y, center.z + dist);
     this.controls.update();

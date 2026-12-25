@@ -61,6 +61,34 @@ async function main() {
   await waitModel();
   const loadMs = Date.now() - t0;
   await shot('80-anatomy3d-circulatory.png');
+  // 状态颜色联动 + 面板尺寸：循环/肾脏需复核橙、呼吸未触发绿、其余资料不足灰（模拟数据）
+  await shot('93-anatomy3d-status-colors.png');
+  const stageBox = await page.locator('.stage').boundingBox();
+  if (!stageBox || stageBox.height > 520 || stageBox.width > 620) {
+    console.error('FAIL: 画布框过大', stageBox); process.exit(1);
+  }
+
+  // 六系统「仅当前系统」逐个可见（先开仅当前系统再切系统，覆盖相机不重取景的空白 bug）
+  await page.click('button:has-text("仅当前系统")');
+  for (const [label, key] of [['呼吸','respiratory'],['循环','circulatory'],['肾脏','renal'],['凝血','coagulation'],['肝脏','hepatic'],['神经','neurologic']]) {
+    await page.click(`nav button:has-text("${label}")`);
+    await page.waitForTimeout(500);
+    await shot(`94-anatomy3d-only-${key}.png`);
+  }
+  await page.click('button:has-text("显示全部")');
+  await page.click('button:has-text("恢复默认")');
+  await page.waitForTimeout(400);
+
+  // 署名收进「模型来源」弹层：主界面无常驻英文长句，点开可见完整署名
+  const attributionVisible = await page.locator('text=BodyParts3D').count();
+  await page.click('button:has-text("模型来源")');
+  await page.waitForTimeout(200);
+  const attributionText = await page.locator('.attribution-pop').textContent().catch(() => '');
+  if (attributionVisible !== 0) { console.error('FAIL: 署名仍常驻主界面'); process.exit(1); }
+  if (!attributionText.includes('CC BY 4.0') || !attributionText.includes('不作为诊断依据')) {
+    console.error('FAIL: 模型来源弹层署名不完整', attributionText); process.exit(1);
+  }
+  await page.click('button:has-text("模型来源")');
 
   // 六系统切换
   for (const label of ['呼吸', '肾脏', '凝血', '肝脏', '神经', '循环']) {
@@ -154,13 +182,43 @@ async function main() {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitModel();
 
+  // Bundle 时间线 + 标题字号回归（模拟标记 + 构建产物全局样式，宿主宽度视口）
+  const stylesCss = [...new Set(local)].find((u) => /styles-.*\.css$/.test(u));
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.setContent(`<link rel="stylesheet" href="${base}${stylesCss}">
+    <main class="icu-embed"><section class="overview-review"><h2>临床核对</h2>
+    <div class="overview-review-grid"><section><h3>感染与处置</h3><strong>Bundle 进度</strong>
+    <div class="bundle-axis">
+      ${[['乳酸','done','10:05'],['血培养（审核时间，非采血时间）','done','10:20'],['广谱抗菌药物','todo','截止 11:05'],['液体复苏','unknown','1h 内'],['升压药物','fail','截止 12:05']]
+        .map(([n,st,t]) => `<button type="button" class="bundle-node" data-state="${st}"><i>${st==='done'?'✓':st==='fail'?'×':'○'}</i><b>${n}</b><span>${t}</span></button>`).join('')}
+    </div></section><section><h3>器官异常与缺项</h3><p>模拟数据</p></section></div></section></main>`);
+  await page.waitForTimeout(400);
+  const bundleCheck = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('.bundle-node')];
+    const boxes = nodes.map((n) => n.getBoundingClientRect());
+    const dots = nodes.map((n) => n.querySelector('i').getBoundingClientRect());
+    const labels = nodes.map((n) => n.querySelector('b').getBoundingClientRect());
+    const h2 = getComputedStyle(document.querySelector('.overview-review>h2'));
+    return {
+      dotRound: dots.every((d) => Math.abs(d.width - d.height) < 1.5),
+      noOverlap: boxes.every((b, i) => i === 0 || b.left >= boxes[i - 1].right - 1),
+      labelsInside: labels.every((l, i) => l.left >= boxes[i].left - 1 && l.right <= boxes[i].right + 1),
+      h2Size: h2.fontSize, h2Weight: h2.fontWeight,
+    };
+  });
+  await shot('95-bundle-timeline-fonts.png');
+  if (!bundleCheck.dotRound || !bundleCheck.noOverlap || !bundleCheck.labelsInside
+      || bundleCheck.h2Size !== '14px' || bundleCheck.h2Weight !== '600') {
+    console.error('FAIL: Bundle 时间线/标题字号回归', bundleCheck); process.exit(1);
+  }
+
   await browser.close();
   server.close();
 
   const supplementRequests = [...new Set(local)].filter((u) => /lung-parenchyma|hepatic-renal-vessels/.test(u));
   const report = {
     loadMs, picked: picked || '(未命中，见截图人工核对)',
-    mechanismLabel: mechanismLabel || '(未找到机制示意标注)',
+    stageBox, bundleCheck, mechanismLabel: mechanismLabel || '(未找到机制示意标注)',
     supplementRequests,
     externalRequests: external, localRequestCount: local.length,
     localRequests: [...new Set(local)], failures,

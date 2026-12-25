@@ -73,3 +73,15 @@ export function organMapVisualState(status: unknown): 'unknown'|'no_observed_tri
   if(status==='review_required'||status==='no_observed_trigger'||status==='critical')return status;
   return 'unknown';
 }
+
+/**
+ * 系统卡证据说明：区分「有当前依据 / 有记录但未纳入当前判断 /
+ * 来源读取失败 / 无可用观测记录」，资料不足不与正常混同，
+ * 来源失败不伪装成无数据。仅文案映射，不做临床判断。
+ */
+export function organEvidenceText(evidenceCount: number, latestCount: number, sourceReadSucceeded?: boolean): string {
+  if (evidenceCount > 0) return `${evidenceCount}项有效当前依据`;
+  if (latestCount > 0) return '有最新记录 · 未纳入当前判断';
+  if (sourceReadSucceeded === false) return '来源读取失败';
+  return '无可用观测记录';
+}

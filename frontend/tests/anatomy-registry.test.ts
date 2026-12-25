@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   ANATOMY_SUPPLEMENTS, ANATOMY_SYSTEMS, ANATOMY_SYSTEM_KEYS, MESH_TO_SYSTEM, STATUS_HIGHLIGHT,
   modelUrlForGender, normalizeStatus, systemOfMesh,
@@ -88,5 +89,20 @@ test('拾取反查表覆盖全部映射结构', () => {
     for (const s of ANATOMY_SYSTEMS[key].structures) {
       assert.ok(MESH_TO_SYSTEM[s.mesh], s.mesh);
     }
+  }
+});
+
+test('每系统结构 mesh 均存在于本地 catalog 或补充模型（防仅当前系统空白）', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../public/assets/anatomy/catalog.json', import.meta.url), 'utf8')) as { key: string }[];
+  const known = new Set(catalog.map((e) => e.key));
+  // 补充模型 mesh（肺叶/肝肾血管）不在基础 catalog 中，以 manifest supplements 登记为准
+  const manifest = JSON.parse(readFileSync(new URL('../public/assets/anatomy/manifest.json', import.meta.url), 'utf8'));
+  const manifestText = JSON.stringify(manifest);
+  for (const key of ANATOMY_SYSTEM_KEYS) {
+    const present = ANATOMY_SYSTEMS[key].structures.filter(
+      (s) => known.has(s.mesh) || manifestText.includes(s.mesh));
+    assert.ok(present.length >= 1, `${key} 无可加载结构`);
+    assert.equal(present.length, ANATOMY_SYSTEMS[key].structures.length,
+      `${key} 存在未登记 mesh: ${ANATOMY_SYSTEMS[key].structures.filter((s) => !present.includes(s)).map((s) => s.mesh)}`);
   }
 });

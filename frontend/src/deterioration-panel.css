@@ -1,6 +1,5 @@
 /* SVG treatment follows the reference HumanBodyDiagram geometry; unknown stays neutral. */
-.organ-layout{grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:center}
-.body-map{width:100%;height:auto;max-height:410px;display:block}
+.body-map{width:100%;height:auto;max-height:480px;display:block}
 .body-halo{fill:rgba(48,169,222,.1);opacity:.9}
 .body-silhouette{fill:rgba(232,244,250,.96);stroke:rgba(124,160,183,.38);stroke-width:1.8}
 .body-core{fill:rgba(193,223,239,.22);stroke:rgba(141,180,205,.2);stroke-width:1.2}
@@ -22,12 +21,9 @@
 .body-region[data-state=critical] .organ-outline{fill:rgba(217,52,43,.22);stroke:#d9342b}
 .body-region.selected .organ-outline,.body-region:focus .organ-outline{stroke-width:3}
 .body-region.selected .organ-heat{opacity:.86}
-@media(max-width:800px){.organ-layout{grid-template-columns:150px minmax(0,1fr);gap:10px}}
-@media(max-width:600px){.organ-layout{grid-template-columns:110px minmax(0,1fr)}}
 
-/* 3D 解剖升级：左系统列表 / 中三维模型 / 右证据详情（详情在布局下方全宽保留） */
-.organ-layout{grid-template-columns:190px minmax(0,1fr);align-items:start}
-.organ-list{grid-template-columns:1fr}
+/* 3D 解剖：左系统卡纵向等高 / 中三维模型（画布列收窄，模型撑满）/ 证据详情在下方全宽保留。
+   布局尺寸以组件内联样式为准，此处只补阶段容器，避免两处定义互相覆盖。 */
 .organ-stage{min-width:0}
 .viewer-fallback{margin:0 0 8px;padding:8px 10px;background:#fff9ee;border:1px solid #ead9bc;border-radius:4px;color:#8b621f;font-size:12.5px}
-@media(max-width:800px){.organ-layout{grid-template-columns:1fr}.organ-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
