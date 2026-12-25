@@ -12,7 +12,6 @@ import { firstValueFrom } from 'rxjs';
 import { Alert, Api, Envelope, Page, Patient, Task, errorMessage } from './api';
 import { UiIcon } from './ui-icon';
 import { Alerts } from './pages/alerts';
-import { Bundles } from './pages/bundles';
 import { SepsisPanel, SepsisStatus } from './sepsis-panel';
 import { namespace, trustedMessage } from './embed-protocol';
 import { uuid4 } from './uuid';
@@ -46,7 +45,7 @@ interface HostPatientSession extends Session {
   standalone: true,
   encapsulation: ViewEncapsulation.None,
   styleUrl: './workspace.css',
-  imports: [CommonModule, Alerts, Bundles, SepsisPanel, UiIcon, WardBoard, DepartmentScreening, TimelineWorkspace, BundleWorkspace, EvidenceWorkspace, PatientAssistant],
+  imports: [CommonModule, Alerts, SepsisPanel, UiIcon, WardBoard, DepartmentScreening, TimelineWorkspace, BundleWorkspace, EvidenceWorkspace, PatientAssistant],
   template: ` <main class="icu-embed">
     <!-- 等待宿主 -->
     <section class="icu-embed-wait" *ngIf="!patient && !loading">
@@ -67,12 +66,23 @@ interface HostPatientSession extends Session {
 
     <ng-container *ngIf="patient as p">
       <div class="icu-patient-context"><header class="icu-patient-bar">
-        <div class="icu-patient-left">
+        <div class="icu-patient-left" *ngIf="view !== 'screening' && view !== 'ward'">
           <span class="bed-badge">{{ p.bed || '--' }}</span>
           <span class="name">{{ p.label }}</span>
           <span class="meta">{{ mrn }}</span>
           <span class="meta" *ngIf="gender">{{ gender }}</span>
           <span class="icu-context-kind">{{ p.simulated ? '模拟患者' : '当前患者' }}</span>
+        </div>
+        <div class="icu-patient-left" *ngIf="view === 'screening' || view === 'ward'">
+          <span class="name">{{ view === 'screening' ? '科室筛查' : '科室质控' }}</span>
+          <span class="meta">全科视角</span>
+        </div>
+        <div class="icu-patient-right">
+          <button class="workspace-ai-toggle" *ngIf="canAssist" [attr.aria-expanded]="aiOpen" (click)="aiOpen=!aiOpen">AI 辅助</button>
+          <span class="icu-viewas segmented" role="group" aria-label="界面视图" title="只改变显示内容，不改变权限">
+            <button type="button" [class.selected]="!api.nurseView" (click)="setViewAs('doctor')">医生视图</button>
+            <button type="button" [class.selected]="api.nurseView" (click)="setViewAs('nurse')">护士视图</button>
+          </span>
         </div>
       </header>
 
@@ -80,36 +90,31 @@ interface HostPatientSession extends Session {
         <button
           *ngFor="let t of visibleTabs"
           [class.active]="view === t.key"
+          [class.dept-tab]="t.group === 'dept'"
           [attr.aria-current]="view === t.key ? 'page' : null"
           (click)="recordsPanel='evidence'; trendInitialHours=12; setView(t.key)"
         >
-          <ui-icon [name]="tabIcon(t.key)"/>{{ t.label }}<span class="icu-tab-badge" *ngIf="t.key === 'alerts' && pendingCount">{{ pendingCount }}</span>
+          <ui-icon [name]="tabIcon(t.key)"/>{{ t.label }}<span class="icu-tab-badge" *ngIf="t.key === 'alerts' && pendingAlerts">{{ pendingAlerts }}</span><span class="icu-tab-badge task" *ngIf="t.key === 'bundle' && pendingTasks">{{ pendingTasks }}</span>
         </button>
-        <button class="workspace-ai-toggle" *ngIf="canAssist && view!=='trends'" [attr.aria-expanded]="aiOpen" (click)="aiOpen=!aiOpen">AI 辅助</button>
-        <span class="icu-viewas segmented" role="group" aria-label="界面视图" title="只改变显示内容，不改变权限">
-          <button type="button" [class.selected]="!api.nurseView" (click)="setViewAs('doctor')">医生视图</button>
-          <button type="button" [class.selected]="api.nurseView" (click)="setViewAs('nurse')">护士视图</button>
-        </span>
       </nav></div>
 
       <p class="icu-error" role="alert" *ngIf="error">{{ error }}</p>
 
-      <section class="icu-body workspace-body" [class.with-assistant]="canAssist && aiOpen && view!=='trends'">
+      <section class="icu-body workspace-body" [class.with-assistant]="canAssist && aiOpen">
        <div class="workspace-main">
         @if(view==='risk'){@defer(on immediate){<sepsis-panel [patientId]="p.id" [encounterId]="p.encounterId" [overviewOnly]="true" (openBundle)="setView('bundle')" (openAssistant)="aiOpen=true" (status)="onStatus($event)"
           (openTrends)="openTrendHistory()" (openEvidence)="openRecords()" (openAlerts)="setView('alerts')" (openTasks)="openTasksView()" />}}
         @if(view==='trends'){@defer(on immediate){<timeline-workspace [patientId]="p.id" [encounterId]="p.encounterId" (openEvidence)="openRecords()"/>}}
         @if(view==='records'){@defer(on immediate){<evidence-workspace [patientId]="p.id" [encounterId]="p.encounterId"/>}}
-        @if(view==='bundle'){@defer(on immediate){<bundle-workspace [patientId]="p.id" [encounterId]="p.encounterId"/>}}
+        @if(view==='bundle'){@defer(on immediate){<bundle-workspace [patientId]="p.id" [encounterId]="p.encounterId" (openEvidence)="openRecords()" (changed)="refreshStatus()"/>}}
         @if(view==='screening'){@defer(on immediate){<department-screening/>}}
         @if (view === 'ward') { @defer (on immediate) { <ward-board [currentPatientId]="p.id" /> } @placeholder { <p role="status">正在载入科室质控…</p> } }
         <ng-container *ngIf="view === 'alerts'">
-          <header class="workspace-heading action-heading"><div><h1>预警与处置</h1></div></header><nav class="action-tabs" aria-label="处理队列"><button [class.selected]="actionView==='alerts'" (click)="setActionView('alerts')">待复核预警</button><button [class.selected]="actionView==='tasks'" (click)="setActionView('tasks')">执行任务</button></nav>
-          <patient-alerts *ngIf="actionView==='alerts'" [embedded]="true" [patientId]="p.id" (openEvidence)="openRecords()" (changed)="refreshStatus()" />
-          <div id="icu-tasks" *ngIf="actionView==='tasks'"><patient-bundles [embedded]="true" (openEvidence)="openRecords()" (changed)="refreshStatus()" /></div>
+          <header class="workspace-heading action-heading"><div><h1>预警处理</h1></div></header>
+          <patient-alerts [embedded]="true" [patientId]="p.id" (openEvidence)="openRecords()" (changed)="refreshStatus()" />
         </ng-container>
        </div>
-       @if(canAssist && aiOpen && view!=='trends'){@defer(on immediate){<aside class="workspace-assistant"><patient-assistant [patientId]="p.id" [encounterId]="p.encounterId" (close)="aiOpen=false" (notesRequested)="openRecords()"/></aside>}}
+       @if(canAssist && aiOpen){@defer(on immediate){<aside class="workspace-assistant"><patient-assistant [patientId]="p.id" [encounterId]="p.encounterId" (close)="aiOpen=false" (notesRequested)="openRecords()"/></aside>}}
       </section>
     </ng-container>
 
@@ -123,18 +128,18 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
   get canAssist(){return !this.api.nurseView && (this.api.has('DOCTOR') || this.api.has('NURSE'));}
   trendInitialHours=12;
   recordsPanel: 'trends' | 'evidence' = 'evidence';
-  pendingCount = 0;
+  pendingAlerts = 0;
+  pendingTasks = 0;
   openTrendHistory(){this.setView('trends');}
   openRecords(){this.trendInitialHours=12;this.recordsPanel='evidence';this.setView('records');}
-  actionView:'alerts'|'tasks'='alerts';
-  setActionView(value:'alerts'|'tasks'){if(this.dirty()||this.busy()){this.error='请先完成或取消当前操作。';return;}this.actionView=value;}
-  openTasksView(){if(this.dirty()||this.busy()){this.error='请先完成或取消当前操作。';return;}this.setView('alerts');this.actionView='tasks';}
+  openTasksView(){if(this.dirty()||this.busy()){this.error='请先完成或取消当前操作。';return;}this.setView('bundle');}
   tabIcon(key:string) { return ({risk:'activity',records:'file',trends:'chart',bundle:'clipboard',alerts:'bell',ward:'chart',screening:'activity'} as Record<string,string>)[key] || 'file'; }
   /** Status for the host's own patient list/badge. Counts that failed to load are sent as null, never 0. */
   onStatus(s: SepsisStatus) {
     if (!this.patient || s.patientId !== this.patient.id) return;
     this.lastStatus = s;
-    this.pendingCount = (s.pendingAlerts || 0) + (s.pendingTasks || 0);
+    this.pendingAlerts = s.pendingAlerts || 0;
+    this.pendingTasks = s.pendingTasks || 0;
     this.postStatus();
   }
   async refreshStatus() {
@@ -158,7 +163,6 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
   api = inject(Api);
   http = inject(HttpClient);
   @ViewChild(Alerts) alerts?: Alerts;
-  @ViewChild(Bundles) bundles?: Bundles;
   channel = uuid4();
   origins: string[] = [];
   patient: Patient | null = null;
@@ -175,13 +179,13 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
   private handshakeTried = 0;
   private applying = false;
   tabs = [
-    { key: 'risk', label: '概览' },
-    { key: 'screening', label: '科室筛查' },
-    { key: 'trends', label: '组合趋势' },
-    { key: 'records', label: '病程与依据' },
-    { key: 'bundle', label: 'Bundle 复核' },
-    { key: 'alerts', label: '预警处理' },
-    { key: 'ward', label: '科室质控' },
+    { key: 'risk', label: '概览', group: 'patient' },
+    { key: 'trends', label: '组合趋势', group: 'patient' },
+    { key: 'records', label: '病程与依据', group: 'patient' },
+    { key: 'bundle', label: 'Bundle 复核', group: 'patient' },
+    { key: 'alerts', label: '预警处理', group: 'patient' },
+    { key: 'screening', label: '科室筛查', group: 'dept' },
+    { key: 'ward', label: '科室质控', group: 'dept' },
   ];
   /** The department board is for doctors / quality staff (director view); nurses keep the three patient tabs. */
   get visibleTabs() { return this.tabs.filter(t => t.key==='screening' ? (this.api.has('DOCTOR') || this.api.has('QUALITY') || this.api.has('NURSE')) : t.key==='ward' ? ((this.api.has('DOCTOR') || this.api.has('QUALITY')) && !this.api.nurseView) : true); }
@@ -283,11 +287,11 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
   }
 
   private dirty() {
-    return this.api.aiDrafts.size > 0 || this.api.icu05ReviewDirty || !!this.alerts?.selected || !!this.bundles?.selected;
+    return this.api.aiDrafts.size > 0 || this.api.icu05ReviewDirty || !!this.alerts?.selected;
   }
 
   private busy() {
-    return this.api.icu05ReviewBusy || !!this.alerts?.busy || !!this.bundles?.busy;
+    return this.api.icu05ReviewBusy || !!this.alerts?.busy;
   }
 
   setView(v: string) {
@@ -365,10 +369,9 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
       if (generation !== this.generation) return;
       if (p.id !== patientId || p.encounterId !== s.encounterId) throw new UserMessageError('患者上下文不一致');
       this.patient = p; this.protocol = 'smartcare';
-      if (!samePatient) { this.lastStatus = null; this.pendingCount = 0; }
-      // Doctors land on the department-wide worklist first; patient-level assessment stays one click away.
-      const canScreenDepartment = s.roles.includes('ROLE_DOCTOR') || s.roles.includes('ROLE_QUALITY') || s.roles.includes('ROLE_NURSE');
-      this.view = canScreenDepartment ? 'screening' : 'risk';
+      if (!samePatient) { this.lastStatus = null; this.pendingAlerts = 0; this.pendingTasks = 0; }
+      // 宿主选了患者就落到该患者概览；同患者上下文重复推送不重置当前视图。
+      if (!samePatient) this.view = 'risk';
       this.stopHandshake();
       this.timer = setTimeout(
         () => {
@@ -425,7 +428,7 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
       const p = await this.api.get<Patient>('/patients/' + encodeURIComponent(s.patientId));
       if (generation !== this.generation) return;
       if (p.id !== m.payload!.patientId || p.encounterId !== m.payload!.encounterId) throw new UserMessageError('患者上下文不一致');
-      this.patient = p; this.protocol = 'secure'; this.lastStatus = null; this.pendingCount = 0;
+      this.patient = p; this.protocol = 'secure'; this.lastStatus = null; this.pendingAlerts = 0; this.pendingTasks = 0;
       this.hostMrn = ''; this.hostGender = '';
       this.view = 'risk';
       this.timer = setTimeout(() => {

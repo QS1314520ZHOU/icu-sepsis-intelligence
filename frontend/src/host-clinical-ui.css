@@ -1,6 +1,6 @@
 /* Host-aligned clinical UI. Presentation only: no changes to source validity or clinical thresholds. */
 ui-icon{display:inline-flex;width:18px;height:18px;flex:none;align-items:center;justify-content:center;vertical-align:middle}ui-icon svg{width:100%;height:100%}
-.icu-embed{--host-blue:#1e6fd9;--host-blue-soft:#eef4fe;--host-text:#26313f;--host-muted:#5c6b7f;--host-border:#d8e2f2;--host-bg:#e6edf8;min-height:100vh;background:var(--host-bg);color:var(--host-text);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC',sans-serif;font-size:13px;line-height:1.55}
+.icu-embed{--host-blue:#1e6fd9;--host-blue-soft:#eef4fe;--host-text:#26313f;--host-muted:#5c6b7f;--host-border:#d8e2f2;--host-bg:#e6edf8;min-height:100vh;background:var(--host-bg);color:var(--host-text);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC',sans-serif;font-size:12.5px;line-height:1.55}
 .icu-embed button,.icu-embed .button{min-height:32px;padding:5px 12px;border-radius:3px;font-size:13px;color:#4b5563;gap:6px;border-color:#dcdfe6;white-space:nowrap}
 .icu-embed button.primary,.icu-embed .button.primary{color:#fff;background:var(--host-blue);border-color:var(--host-blue)}
 .icu-embed button:hover:not(:disabled){filter:none;border-color:#bcd4f5;background:#f3f6ff;color:#1e6fd9}.icu-embed button.primary:hover:not(:disabled){background:#1257b8;color:#fff}
@@ -216,7 +216,7 @@ ai-assist-card{display:block;grid-column:1/-1}
 .icu-embed .clinical-notes label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0;font-size:12px}
 .sx-candidate-label{font-size:11px;color:#8b682a;margin-left:6px;white-space:nowrap}.sx-tile.candidate .sx-tile-value b{color:#5f6b7c}
 /* Medical workbench: calm surfaces, strong clinical hierarchy, consistent controls. */
-.icu-embed{--host-blue:#1e6fd9;--host-blue-soft:#eef4fe;--host-text:#29374e;--host-muted:#68768b;--host-border:#d8e2f2;--host-bg:#e6edf8;color:var(--host-text);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC',sans-serif;font-size:13px;line-height:1.55}
+.icu-embed{--host-blue:#1e6fd9;--host-blue-soft:#eef4fe;--host-text:#29374e;--host-muted:#68768b;--host-border:#d8e2f2;--host-bg:#e6edf8;color:var(--host-text);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC',sans-serif;font-size:12.5px;line-height:1.55}
 .icu-embed .sx-overview{--crit:#b83f45;--crit-bg:#fff7f7;--abn:#ac651d;--soft:#627987;--line:#e8eef2}
 .icu-patient-context{box-shadow:0 2px 8px #213c4d08}.icu-patient-bar{min-height:50px;padding:10px 20px}.icu-patient-left .name{font-size:17px;font-weight:650;color:#26313f}.bed-badge{border-radius:6px;background:#1e6fd9;min-width:38px;height:28px}.icu-patient-left .meta{color:#64738a}.icu-context-kind{color:#6b7890}
 .icu-tabs{padding:0 16px;gap:12px;background:#fff}.icu-tabs button{min-height:44px;padding:10px 14px;font-size:13px;letter-spacing:.2px}.icu-tabs button.active{background:#eef4fe;border-bottom-color:#1e6fd9}.icu-tabs button.active ui-icon{color:#1e6fd9}.icu-tabs .icu-viewas{padding:3px;border:1px solid #e0e8ed;background:#f5f7fc;border-radius:6px}.icu-tabs .icu-viewas button{border-radius:4px}.icu-tabs .icu-viewas button.selected{background:#1e6fd9;border-color:#1e6fd9}

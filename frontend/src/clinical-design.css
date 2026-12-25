@@ -157,3 +157,27 @@
   .icu-embed .sx-head-side{border-left:0;padding-left:0}
   .icu-embed .sx-overview .sx-tile{border-bottom:1px solid var(--line)}
 }
+
+/* 页签分组：患者组在前，科室组分隔靠后；任务角标用橙色区别预警红 */
+.icu-embed .icu-tabs>button.dept-tab{margin-left:18px;border-left:1px solid var(--clinical-line);padding-left:20px}
+.icu-embed .icu-tabs>button.dept-tab~button.dept-tab{margin-left:0;border-left:0;padding-left:15px}
+.icu-embed .icu-tab-badge.task{background:#b54708}
+.icu-patient-bar{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.icu-patient-right{display:flex;align-items:center;gap:12px;margin-left:auto}
+
+/* 字号收档 + Bundle 时间线（与 demo 一致） */
+.icu-embed .sx-overview .sx-tile-value b,.icu-embed .sx-tile-value b{font-size:22px}
+.icu-embed .sx-head h1{font-size:16px}
+.icu-embed .sx-tile-name{font-size:12px}
+.icu-embed .sx-tile-foot,.icu-embed .sx-tile-sub{font-size:11.5px}
+.icu-embed .sx-overview .sx-tile{min-height:96px}
+.bundle-axis{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:14px 4px 4px}
+.bundle-axis:before{content:'';position:absolute;left:8%;right:8%;top:13px;height:3px;background:#d8e2f2;border-radius:2px}
+.bundle-node{position:relative;background:transparent;border:0;height:auto;padding:0 2px;text-align:center}
+.bundle-node i{display:grid;place-items:center;width:28px;height:28px;margin:0 auto;border-radius:50%;background:#1e6fd9;color:#fff;font-style:normal;font-weight:700;position:relative;z-index:1}
+.bundle-node[data-state=fail] i{background:#d92d20}
+.bundle-node[data-state=todo] i{background:#fff;border:2px solid #b54708;color:#b54708}
+.bundle-node[data-state=unknown] i{background:#fff;border:2px solid #93a3b8;color:#93a3b8}
+.bundle-node b{display:block;margin-top:8px;font-size:12.5px;font-weight:600;color:#26313f}
+.bundle-node span{display:block;color:#5c6b7f;font-size:11.5px}
+.bundle-node[data-state=todo] b{color:#b54708}

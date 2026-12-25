@@ -17,7 +17,7 @@ import { ClinicalReview, Evidence, featureLabel, matchesPatient, sourceLabel } f
 import { Level, ago, baseCode, direction, hoursSince, level, levelRank, reference } from './clinical-flags';
 import { Measure, measures, pointsFor } from './trends';
 import { Icu05Card, Icu05Result } from './icu05-card';
-import { verdictBasis, elapsedSinceT0, lactateClearance, supportedIcu05Schema } from './icu05-view';
+import { verdictBasis, elapsedSinceT0, lactateClearance, supportedIcu05Schema, bedsideActions, BedsideAction } from './icu05-view';
 import { AiAssistCard } from './ai-assist-card';
 import { computeSofa, SofaKind, SofaManualInput, SofaResult, CompKey } from './sofa';
 
@@ -76,8 +76,6 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
           <button type="button" class="primary" [class.on]="judge === 'confirm'" (click)="openJudge('confirm')" title="复核确认这条预警，不代表确诊">确认预警</button>
           <button type="button" [class.on]="judge === 'reject'" (click)="openJudge('reject')" title="复核排除这条预警">排除预警</button>
         </span>
-        <button class="sx-pending alert" *ngIf="alertTotal" (click)="openAlerts.emit()"><ui-icon name="bell"/>{{ alertTotal }} 条预警待处理</button>
-        <button class="sx-pending" *ngIf="taskTotal" (click)="openTasks.emit()"><ui-icon name="clipboard"/>{{ taskTotal }} 项任务待执行</button>
         <span class="sx-chip warn" *ngIf="alertsError" role="status">预警读取失败</span>
         <span class="sx-chip warn" *ngIf="tasksError" role="status">任务读取失败</span>
         <span class="sample-badge" *ngIf="data?.simulated">模拟数据</span>
@@ -103,14 +101,14 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
     @if(data?.available){@defer(on immediate){<clinical-pathway [review]="data" [bundle]="icu05" [pending]="alertTotal" (navigate)="overviewOnly && $event==='bundle' ? openBundle.emit() : navigateStep($event)"/>}}
     @if(data?.available){@defer(on immediate){<data-quality-panel [patientId]="patientId" [encounterId]="encounterId" [asOf]="data!.asOf"/>}}
     @if(data?.available && api.has('DOCTOR') && !nurseFirst){@defer(on immediate){<renal-medication-panel [patientId]="patientId" [encounterId]="encounterId" [asOf]="data!.asOf"/>}}
-    @if(data?.available && api.has('DOCTOR') && !nurseFirst){@defer(on immediate){<ai-decision-panel [patientId]="patientId" [encounterId]="encounterId" [review]="data" [evidenceRevision]="evidenceRevision"/>}}
+    @if(data?.available && api.has('DOCTOR') && !nurseFirst){<details class="feature-card"><summary><strong>AI 判定辅助</strong></summary>@defer(on immediate){<ai-decision-panel [patientId]="patientId" [encounterId]="encounterId" [review]="data" [evidenceRevision]="evidenceRevision"/>}</details>}
     <section class="sx-vitals" *ngIf="data?.available && hasAnyValue" aria-label="关键指标">
       <button class="sx-tile" *ngFor="let t of tiles" [title]="t.code === 'LACTATE' ? '概览取最新可见记录；同一时点优先显示单位明确的记录。K1 为独立窗口最高值，目前窗口待确认。' : t.time ? '记录于 ' + (t.time | date:'MM-dd HH:mm') + ' · ' + ago(t.time) : ''" [attr.data-level]="t.level" [class.candidate]="!t.evidence && t.candidate" (click)="selected = t.evidence || t.candidate" [disabled]="!t.evidence && !t.candidate" [attr.aria-label]="t.label + ' ' + (t.value ?? t.candidate?.value ?? '无记录')">
         <span class="sx-tile-name">{{ t.label }}<em *ngIf="t.word">{{ t.word }}</em><small class="sx-ok" *ngIf="!t.word && t.level === 'normal'">正常</small></span>
         <span class="sx-tile-value"><b>{{ displayValue(t.value ?? t.candidate?.value,t.code,(t.evidence || t.candidate)?.displayPrecision) }}</b><small>{{ t.candidate ? (t.candidate.unit || '单位待核对') : t.unit }}</small><span class="sx-candidate-label" *ngIf="!t.evidence && t.candidate">{{t.candidate.clinicalUse==='history_only'?'历史值 · 非当前':'报告值 · 待核对'}}</span><i class="sx-delta" *ngIf="t.delta !== null && t.delta !== 0">{{ t.delta > 0 ? '↑' : '↓' }}{{ abs(t.delta) }}</i></span>
         <svg class="sx-spark" *ngIf="t.spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path [attr.d]="t.spark"/></svg>
-        <span class="sx-tile-foot" *ngIf="!t.time || stale(t.time) || t.code === 'LACTATE'" [class.stale]="t.time && stale(t.time)"><ng-container *ngIf="t.time">{{ t.time | date:'HH:mm' }} · {{ ago(t.time) }}</ng-container><ng-container *ngIf="!t.time && t.candidate">{{ t.candidate.eventTime | date:'MM-dd HH:mm' }} · 不参与自动判断</ng-container><ng-container *ngIf="!t.time && !t.candidate">{{t.code==='LACTATE'?(lactateHistoryError || '当前24h未取得结果'):'24h 内无有效记录'}}</ng-container></span>
-        <span class="sx-tile-sub" *ngIf="t.sub" [title]="t.subTip || t.sub">{{ t.sub }}</span>
+        <span class="sx-tile-foot" *ngIf="!t.time || stale(t.time)" [class.stale]="t.time && stale(t.time)"><ng-container *ngIf="t.time">{{ t.time | date:'HH:mm' }} · {{ ago(t.time) }}</ng-container><ng-container *ngIf="!t.time && t.candidate">{{ t.candidate.eventTime | date:'MM-dd HH:mm' }} · 不参与自动判断</ng-container><ng-container *ngIf="!t.time && !t.candidate">{{t.code==='LACTATE'?(lactateHistoryError || '当前24h未取得结果'):'24h 内无有效记录'}}</ng-container></span>
+        
       </button>
     </section>
     <div class="sx-empty-bar" *ngIf="data?.available && !hasAnyValue">
@@ -218,7 +216,13 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
       <summary><ui-icon name="chart"/>生命体征趋势</summary>
       @if(showTrends){@defer(on immediate){<clinical-trends [items]="observations" [asOf]="asOf" [embedded]="true" [availableHours]="24" [compact]="true" [busy]="loading" (openRecords)="openEvidence.emit()" (openHistory)="openTrends.emit()"/>}}
     </details>
-    <section class="overview-review" *ngIf="overviewOnly && data?.available"><h2>临床核对</h2><div class="overview-review-grid"><section><h3>感染与处置</h3><p>{{infectionHit ? '存在感染相关描述，需结合病程核对' : '尚未取得充分感染证据'}}</p><button (click)="openEvidence.emit()">调阅病程</button><div class="overview-bundle-link"><strong>Bundle 执行核对</strong><p>{{icu05?.available ? '查看措施记录及对应时窗' : '来源状态待核对'}}</p><button (click)="openBundle.emit()">进入复核</button></div><button class="text-button" (click)="openTrends.emit()">查看体征、用药与检验时间线 →</button></section><section><h3>器官异常与缺项</h3><div class="overview-review-row" *ngFor="let organ of activeOrgans"><span>{{organ.system}} · {{organ.item}}</span><strong [attr.data-level]="organ.level">{{organ.value}}</strong><button *ngIf="organ.evidence" (click)="selected=organ.evidence">查看记录</button></div><p *ngIf="!activeOrgans.length">当前有效记录未触发器官异常提示；缺项仍需核对。</p><details class="overview-missing"><summary>查看完整分项与缺失信息</summary><div class="overview-review-row" *ngFor="let organ of organs"><span>{{organ.system}} · {{organ.item}}</span><strong>{{organ.value}}</strong><small>{{organ.note}}</small></div></details><button *ngIf="!nurseFirst" class="text-button" (click)="organExpanded=!organExpanded">{{organExpanded ? '收起' : '打开'}}SOFA评分与分项复核</button></section></div></section>
+    <section class="overview-review" *ngIf="overviewOnly && data?.available"><h2>临床核对</h2><div class="overview-review-grid"><section><h3>感染与处置</h3><p>{{infectionHit ? '存在感染相关描述，需结合病程核对' : '尚未取得充分感染证据'}}</p><button (click)="openEvidence.emit()">调阅病程</button><div class="overview-bundle-link"><strong>Bundle 进度</strong>
+<div class="bundle-axis" *ngIf="bundleActions.length">
+<button type="button" class="bundle-node" *ngFor="let a of bundleActions" [attr.data-state]="a.state" (click)="openBundle.emit()" [title]="a.detail">
+<i>{{ a.state === 'done' ? '✓' : a.state === 'fail' ? '×' : '○' }}</i><b>{{ a.name }}</b><span>{{ a.time ? (a.time | date:'HH:mm') : a.deadline ? '截止 ' + (a.deadline | date:'HH:mm') : a.window }}</span>
+</button></div>
+<p *ngIf="!bundleActions.length">{{ icu05?.available ? '暂无措施记录' : '来源状态待核对' }}</p>
+</div><button class="text-button" (click)="openTrends.emit()">查看体征、用药与检验时间线 →</button></section><section><h3>器官异常与缺项</h3><div class="overview-review-row" *ngFor="let organ of activeOrgans"><span>{{organ.system}} · {{organ.item}}</span><strong [attr.data-level]="organ.level">{{organ.value}}</strong><button *ngIf="organ.evidence" (click)="selected=organ.evidence">查看记录</button></div><p *ngIf="!activeOrgans.length">当前有效记录未触发器官异常提示；缺项仍需核对。</p><details class="overview-missing"><summary>查看完整分项与缺失信息</summary><div class="overview-review-row" *ngFor="let organ of organs"><span>{{organ.system}} · {{organ.item}}</span><strong>{{organ.value}}</strong><small>{{organ.note}}</small></div></details><button *ngIf="!nurseFirst" class="text-button" (click)="organExpanded=!organExpanded">{{organExpanded ? '收起' : '打开'}}SOFA评分与分项复核</button></section></div></section>
 
     <details class="sx-limits" *ngIf="limits.length && !nurseFirst" aria-label="数据限制"><summary><ui-icon name="info"/>数据限制 {{ limits.length }} 项</summary><ul><li *ngFor="let l of limits">{{ l }}</li></ul>
       <details class="review-card" *ngIf="data?.contextEvidence?.length" (toggle)="reportsOpen=$any($event.target).open"><summary>待核对报告 · {{data!.contextEvidence!.length}} 条来源</summary>@if(reportsOpen){ @defer(on immediate){<unverified-reports [rows]="data!.contextEvidence!" [truncated]="data!.contextEvidenceTruncated || false" (openSource)="selected=$event"/>} }</details>
@@ -243,6 +247,9 @@ export class SepsisPanel implements OnChanges, OnDestroy {
   get canAssist() { return (this.api.has('DOCTOR') || this.api.has('NURSE')) && !this.nurseFirst; }
   data: ClinicalReview | null = null;
   icu05: Icu05Result | null = null;
+  get bundleActions(): BedsideAction[] {
+    return this.icu05?.available ? bedsideActions(this.icu05) : [];
+  }
   observations: Observation[] = [];
   alertTotal: number | null = null;
   taskTotal: number | null = null;
