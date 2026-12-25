@@ -9,16 +9,16 @@ import {CommonModule} from '@angular/common';import {FormsModule} from '@angular
 interface Point {value:number;unit:string|null;time:string;code?:string;currentEvidence?:boolean;qualityStatus?:string;clinicalUse?:string;encounterLinkStatus?:string;ageHours?:number;}
 interface Lab {reviewId?:string|null;sourceRecordId:string;parameterCode:string;fingerprint:string;value:number;unit:string|null;reportedAt:string;observedAt:string|null;reviewed:boolean;reviewer?:string;reviewedAt?:string;reviewReason?:string;reviewState?:string;}
 interface Result {sourceReadSucceeded?:boolean;specialty?:SpecialtyPacket;specialtyError?:string;schemaVersion:number;patientId:string;encounterId:string;summary:string;affectedSystems:number;
- organs:{key:string;label:string;status:string;detail:string;evidence:unknown[];latestEvidence?:Point[]}[];
- aki:{combined?:{status:string;detail:string};status:string;detail:string;latest?:Point;comparison?:Point;peak?:Point;series?:Point[];candidateEvents?:unknown[];historicalCandidate?:boolean;comparisonBasis?:string;urineReason:string;excludedMeasurements:number;urine?:{detail:string;stageReference:number|null;windows:{hours:number;coveredHours:number;status:string;reason?:string;totalMl?:number;mlKgHour?:number}[]}};
+ organs:{key:string;label:string;status:string;detail:string;evidence:unknown[];latestEvidence?:Point[];sofaScore?:number|null;sofaMissing?:string[];supportLabel?:string|null}[];sofa?:{total:number|null;partialTotal:number;scoredOrgans:number;complete:boolean;detail:string};
+ aki:{combined?:{status:string;detail:string};status:string;detail:string;latest?:Point;comparison?:Point;peak?:Point;series?:Point[];candidateEvents?:unknown[];historicalCandidate?:boolean;historicalActive?:boolean;comparisonBasis?:string;urineReason:string;excludedMeasurements:number;urine?:{detail:string;stageReference:number|null;windows:{hours:number;coveredHours:number;status:string;reason?:string;totalMl?:number;mlKgHour?:number}[]}};
  respiratory?:{points:Point[];unconfirmedPoints?:Point[];detail:string;sfRatio:number|null;missing:string[]};neurologic?:{rass:Point|null;detail:string};labEvidence?:Lab[];labReviewStatus?:string;}
 @Component({selector:'deterioration-panel',standalone:true,imports:[CommonModule,FormsModule,SpecialtyPanel,Anatomy3DViewer],styleUrl:'./deterioration-panel.css',template:`
 <section class="multi-organ" aria-label="多器官恶化风险">
- <header><h2>多器官风险</h2><span>{{data?.sourceReadSucceeded===false?'来源读取失败，器官状态暂不可评估':(data?.summary || (busy?'读取中…':'待核对'))}}</span></header>
+ <header><h2>多器官风险</h2><span *ngIf="data?.sofa">{{data!.sofa!.complete?('SOFA '+data!.sofa!.total+'分（基线假定0）'):('SOFA已计分'+data!.sofa!.scoredOrgans+'/6，总分不完整')}}</span><span>{{data?.sourceReadSucceeded===false?'来源读取失败，器官状态暂不可评估':(data?.summary || (busy?'读取中…':'待核对'))}}</span></header>
  <p *ngIf="error" role="alert">{{error}}</p>
  @if(data;as d){
   <div class="organ-layout">
-   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small>{{evidenceText(o)}}</small></button></div>
+   <div class="organ-list"><button *ngFor="let o of d.organs" [attr.data-state]="o.status" [class.selected]="selected===o.key" (click)="selected=o.key" [attr.aria-pressed]="selected===o.key"><span>{{o.label}}</span><b>{{statusText(o.status)}}</b><small>{{evidenceText(o)}}<ng-container *ngIf="o.sofaScore!==null&&o.sofaScore!==undefined"> · SOFA {{o.sofaScore}}分</ng-container><ng-container *ngIf="o.supportLabel"> · {{o.supportLabel}}</ng-container></small></button></div>
    <div class="organ-stage">
     @if(!viewerFailed){<anatomy-3d-viewer [organs]="d.organs" [selected]="selected" [gender]="gender" (select)="onAnatomyPick($event)" (failed)="onViewerFailed($event)"/>}
     @else{
@@ -56,7 +56,7 @@ interface Result {sourceReadSucceeded?:boolean;specialty?:SpecialtyPacket;specia
 export class DeteriorationPanel implements OnChanges,OnDestroy {
  @Input()patientId='';@Input()encounterId='';@Input()asOf='';@Input()gender='';@Output() evidenceReviewed=new EventEmitter<void>();
  api=inject(Api);data:Result|null=null;error='';busy=false;selected='renal';private generation=0;private readonly draftKey=Symbol('lab-review');viewerFailed=false;viewerError='';editing:Lab|null=null;observedAt='';reason='';saving=false;saveError='';
- get renalLabel(){const a=this.data?.aki;const status=a?.combined?.status;return status==='candidate'||(!status&&a?.status==='candidate')?'候选触发':status==='prior_candidate'||a?.historicalCandidate?'此前候选需复核':status==='no_observed_trigger'?'当前窗口未触发':!status&&a?.status==='not_triggered'?'末次未触发':'资料不足';}
+ get renalLabel(){const a=this.data?.aki;const status=a?.combined?.status;return status==='candidate'||(!status&&a?.status==='candidate')?'候选触发':status==='prior_candidate'&&a?.historicalActive!==false?'此前候选需复核':a?.historicalCandidate&&a?.historicalActive?'此前候选需复核':a?.historicalCandidate?'历史候选已消退':status==='no_observed_trigger'?'当前窗口未触发':!status&&a?.status==='not_triggered'?'末次未触发':'资料不足';}
  get canReview(){return this.api.has('DOCTOR')&&!this.api.nurseView;}
  get selectedDetail(){return this.data?.organs.find(o=>o.key===this.selected) || this.data?.organs[0] || null;}
  metric(code?:string){return ({CREA:'肌酐',PLT:'血小板',TBIL:'总胆红素',FIO2:'吸入氧浓度',SPO2:'SpO₂',RR:'呼吸频率',PEEP_TOTAL:'总PEEP',PEEP_SET:'PEEP设置值',PEEP_MEASURED:'PEEP测量值',PF_RATIO:'氧合指数P/F',URINE_OUTPUT:'尿量',GCS:'意识评分',RASS:'镇静评分'} as Record<string,string>)[code || ''] || code;}

@@ -57,6 +57,7 @@ public class SmartCareSourceReader {
           Map.entry("param_vent_peep", "PEEP_SET"),
           Map.entry("param_vent_measure_peep", "PEEP_MEASURED"),
           Map.entry("param_体重", "WEIGHT"),
+          Map.entry("param_XiYangTuJing", "OXYGEN_ROUTE"),
           Map.entry("param_niaoLiang", "URINE_OUTPUT"),
           Map.entry("param_urine", "URINE_OUTPUT"));
 
@@ -325,7 +326,7 @@ public class SmartCareSourceReader {
       if (parameter == null) continue;
       Double value = parseDouble(d.get("strVal"));
       if (value == null && "GCS".equals(parameter)) value = parseGcs(d.get("strVal"));
-      if (value == null && !java.util.Set.of("AVPU","HR","RR","TEMP","SBP","SBP_IBP","SBP_NIBP","URINE_OUTPUT","RASS","FIO2","WEIGHT","PEEP_SET","PEEP_MEASURED","PEEP_TOTAL").contains(parameter)) continue;
+      if (value == null && !java.util.Set.of("AVPU","OXYGEN_ROUTE","HR","RR","TEMP","SBP","SBP_IBP","SBP_NIBP","URINE_OUTPUT","RASS","FIO2","WEIGHT","PEEP_SET","PEEP_MEASURED","PEEP_TOTAL").contains(parameter)) continue;
       Instant event = toInstant(d.get("time"));
       if (event == null) continue;
       Observation o = observation(hostPatientId, encounterId, department, parameter, value,
@@ -339,8 +340,9 @@ public class SmartCareSourceReader {
         if(o.unit==null){o.clinicalUse="context_only";o.qualityStatus="unverified";o.qualityNote="观察项已取得，单位待核对";}
       }
       if("RASS".equals(parameter)){o.unit="score";if(value==null||value< -5||value>4||value!=Math.rint(value)){o.qualityStatus="invalid";o.qualityNote="RASS超出有效整数范围";}}
-      if(value==null&&!"AVPU".equals(parameter)){o.qualityStatus="invalid";o.text=d.getString("strVal");o.qualityNote="最新来源值不是可用于计分的精确数字";}
+      if(value==null&&!"AVPU".equals(parameter)&&!"OXYGEN_ROUTE".equals(parameter)){o.qualityStatus="invalid";o.text=d.getString("strVal");o.qualityNote="最新来源值不是可用于计分的精确数字";}
       if("AVPU".equals(parameter)){o.value=null;o.text=d.getString("strVal");o.unit="AVPU";}
+      if("OXYGEN_ROUTE".equals(parameter)){o.value=null;o.text=d.getString("strVal");o.unit="route";}
       o.measurementChannel = code.startsWith("param_nibp_") ? "NIBP" : code.startsWith("param_ibp_") ? "IBP" : null;
       rows.add(o);
     }

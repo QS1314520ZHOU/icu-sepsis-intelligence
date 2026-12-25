@@ -185,6 +185,9 @@ app:
       review-threshold: ${MEWS_REVIEW_THRESHOLD:5}
 
   rules:
+    # Threshold provenance (docs/65): MAP 65 = SSC 2021 initial target; lactate 2 =
+    # Sepsis-3 shock element / SSC 2021; SBP 90 = local review threshold, no guideline
+    # source, pending clinical approval. Organ SOFA bands: organ-sofa-classic-v1.
     version: draft-demo-v1
     approval: DRAFT_DEMO_ONLY
     map-low: 65

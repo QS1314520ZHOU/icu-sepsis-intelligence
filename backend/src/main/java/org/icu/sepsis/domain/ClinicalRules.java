@@ -65,10 +65,20 @@ public class ClinicalRules {
         || (o.ingestTime != null && o.ingestTime.isAfter(t))
         || !"valid".equals(o.qualityStatus)) return false;
     long age = Duration.between(o.eventTime, t).getSeconds();
+    // Freshness (docs/65): labs/PF 24h aligned with SOFA 24h-worst window; GCS/RASS 6h
+    // (ICU assessment cadence, 120min caused permanent grey); lactate/diagnosis config;
+    // bedside vitals config. Support flags 6h so stopped support decays.
     int max =
-        Set.of("LACTATE", "DIAGNOSIS").contains(o.parameterCode)
-            ? cfg.getLabFreshMinutes()
-            : cfg.getFreshMinutes();
+        Set.of("CREA", "PLT", "TBIL", "PF_RATIO", "URINE_OUTPUT").contains(o.parameterCode)
+            ? 1440
+            : Set.of("GCS", "RASS", "VASOPRESSOR_ACTIVE", "VASOPRESSOR_DOSE", "RRT_ACTIVE",
+                    "ECMO_ACTIVE", "ECMO_VV_ACTIVE", "ECMO_VA_ACTIVE", "IABP_ACTIVE",
+                    "VENTILATOR_ACTIVE", "CHRONIC_DIALYSIS")
+                .contains(o.parameterCode)
+                ? 360
+                : Set.of("LACTATE", "DIAGNOSIS").contains(o.parameterCode)
+                    ? cfg.getLabFreshMinutes()
+                    : cfg.getFreshMinutes();
     if (age > max * 60L) return false;
     if ("DIAGNOSIS".equals(o.parameterCode)) return o.text != null;
     if (o.value == null || !Double.isFinite(o.value)) return false;
@@ -102,7 +112,31 @@ public class ClinicalRules {
             && o.value <= 15
             && o.value == Math.floor(o.value);
       case "VASOPRESSOR_ACTIVE":
+      case "RRT_ACTIVE":
+      case "ECMO_ACTIVE":
+      case "ECMO_VV_ACTIVE":
+      case "ECMO_VA_ACTIVE":
+      case "IABP_ACTIVE":
+      case "VENTILATOR_ACTIVE":
+      case "CHRONIC_DIALYSIS":
         return "boolean".equals(o.unit) && (o.value == 0 || o.value == 1);
+      case "VASOPRESSOR_DOSE":
+        return "ug/kg/min".equals(o.unit) && o.value >= 0 && o.value <= 5;
+      case "CREA":
+        return ("μmol/L".equals(o.unit) || "µmol/L".equals(o.unit)) && o.value > 0 && o.value <= 3000;
+      case "PLT":
+        return "10^9/L".equals(o.unit) && o.value >= 0 && o.value <= 3000;
+      case "TBIL":
+        return ("μmol/L".equals(o.unit) || "µmol/L".equals(o.unit)) && o.value >= 0 && o.value <= 2000;
+      case "PF_RATIO":
+        return "mmHg".equals(o.unit) && o.value > 0 && o.value <= 1000;
+      case "URINE_OUTPUT":
+        return ("ml".equalsIgnoreCase(o.unit) || "mL".equals(o.unit)) && o.value >= 0 && o.value <= 5000;
+      case "FIO2":
+        return "%".equals(o.unit) && o.value >= 21 && o.value <= 100;
+      case "RASS":
+        return "score".equals(o.unit) && o.value >= -5 && o.value <= 4
+            && o.value == Math.floor(o.value);
       default:
         return false;
     }

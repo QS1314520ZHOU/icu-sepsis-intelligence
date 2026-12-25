@@ -74,8 +74,8 @@ export class AnatomyDemo {
   organs: AnatomyOrganState[] = ANATOMY_SYSTEM_KEYS.map((key) => ({
     key,
     label: ANATOMY_SYSTEMS[key].label,
-    status: key === 'circulatory' || key === 'renal' ? 'review_required'
-      : key === 'respiratory' ? 'no_observed_trigger' : 'unknown',
+    status: key === 'circulatory' || key === 'respiratory' ? 'review_required'
+      : key === 'renal' || key === 'coagulation' ? 'no_observed_trigger' : 'unknown',
   }));
 
   get currentLabel(): string {
