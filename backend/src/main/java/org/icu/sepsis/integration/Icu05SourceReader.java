@@ -69,8 +69,8 @@ public class Icu05SourceReader {
     if (encounterId != null && !SmartCareSourceReader.encounterIdOf(p).equals(encounterId))
       throw ApiException.conflict("住院上下文已变化，请重新选择患者。");
     Evidence e = new Evidence(); e.k1Selection = k1Selection;
-    // V3 leaves K1 window unspecified; inherited specification conflicts (-24h/+6h vs -2h/+1h).
-    // Leave K1 bounds/source unset until that conflict is resolved. Do not use the general gate as K1.
+    // K1 window is applied below once T0 is known (Icu05Rules.applyK1Window): the K1-specific
+    // T0-2h..T0+1h window from the quality original spec section 3.3, not the general gate window.
     e.asOf = asOf;
     e.bloodCultureKeywords = bloodCultureKeywords;
     e.cultureTimeField = cultureTimeField;
@@ -88,6 +88,9 @@ public class Icu05SourceReader {
       if (first != null) { e.t0 = toInstant(first.get("orderTime")); e.t0OrderName = first.getString("orderName"); e.t0SourceId = "DataCenter.VI_ICU_ZYYZ:" + first.get("_id"); }
     } catch (RuntimeException ex) { e.failed.add("VI_ICU_ZYYZ"); return e; }
     if (e.t0 == null) return e;
+    // Production path: pass the confirmed K1 window into evaluation. The lactate read range below
+    // (T0-24h..T0+after) fully covers T0-2h..T0+1h, so no extra query is needed.
+    Icu05Rules.applyK1Window(e);
     Instant from = e.t0.minus(Duration.ofHours(24)), to = e.t0.plus(after);
     if (to.isAfter(asOf)) to = asOf;
     Date dFrom = Date.from(from), dTo = Date.from(to);
@@ -247,8 +250,12 @@ public class Icu05SourceReader {
   private void readDrugs(Evidence e, String pid, Date from, Date to) {
     try {
       Document q = new Document("pid", new Document("$in", List.of(pid, new ObjectId(pid)))).append("startTime", new Document("$gte", from).append("$lte", to));
+      Set<String> seenDrugExeIds = new HashSet<>();
       for (Document d : bounded(smartcare.getCollection("drugExe").find(q)
           .projection(new Document("startTime", 1).append("drugList", 1).append("drugActionList", 1).append("liquidAmountUnit", 1)),2000,e,"drugExe")) {
+        // The same execution record must never be counted twice.
+        Object docId = d.get("_id");
+        if (docId != null && !seenDrugExeIds.add(String.valueOf(docId))) continue;
         Drug drug = new Drug();
         drug.start = toInstant(d.get("startTime"));
         drug.sourceId = "SmartCare.drugExe:" + d.get("_id");
@@ -260,7 +267,13 @@ public class Icu05SourceReader {
         if (list instanceof List) for (Object o : (List<?>) list) {
           if (!(o instanceof Document)) continue;
           Document it = (Document) o;
+          // liquidAmount is the nominal bag volume only. The existing drugExe path (here and in the
+          // quality original, which sums liquidAmount directly) carries no verified actual-infused
+          // volume field, so actualInfusedMl deliberately stays null: order/nominal volume is not
+          // execution volume, and C3 amount judgement remains tri-state unknown until a real
+          // actual-execution field/collection is confirmed on site. Do not invent a field name.
           DrugItem item = new DrugItem(it.getString("name"), num(it.get("liquidAmount")));
+          item.actualInfusedMl = null;
           Object unit = it.get("liquidUnit");
           if (unit == null && !parentUnitMl) item.liquidUnitKnown = false;
           else if (unit != null && !String.valueOf(unit).isBlank() && !String.valueOf(unit).trim().equalsIgnoreCase("ml"))

@@ -16,12 +16,27 @@ import java.util.stream.Collectors;
 public final class Icu05Rules {
   private Icu05Rules() {}
 
-  public static final String RULE_VERSION = "ICU-05 v3-local-k1-max-20261106";
+  public static final String RULE_VERSION = "ICU-05 v3-local-k1-max-window-20261225";
   public static final String RULE_SOURCE = "ICU-05 感染性休克 Bundle 判定规则 v3";
   static final Duration GATE_BEFORE = Duration.ofHours(24);
   static final Duration GATE_AFTER = Duration.ofHours(6);
   static final double FLUID_THRESHOLD_ML = 1500;
-  /** Hypotension threshold for the shock gate, organ item and C1 trigger (local S3/C1 decision: MAP<=65). */
+  /**
+   * K1 lactate window: T0-2h to T0+1h inclusive, not earlier than this hospital admission.
+   * Basis: quality original ICU05_CALCULATION_SPEC section 3.3 (K1-specific window; the section 2.3
+   * T0-24h..T0+6h range is the general gate window for S/I/K2 and is not reused as the K1 window)
+   * and db.py initial-lactate query lower bound T0-2h with selection up to T0+1h. Selection inside
+   * the window is the locally confirmed maximum (2026-11-06), not the original latest-initial value;
+   * the original fallback to the first value in T0..T0+6h when nothing exists by T0+1h is NOT
+   * adopted, because extending a maximum to +6h would change the confirmed selection semantics.
+   * That fallback remains a documented divergence pending clinical confirmation (docs/64).
+   */
+  public static final Duration K1_BEFORE = Duration.ofHours(2);
+  public static final Duration K1_AFTER = Duration.ofHours(1);
+  public static final String K1_WINDOW_SOURCE =
+      "ICU-05 v3 K1 专属窗口 T0-2h~T0+1h（不早于本次入院）；窗口内最高有效乳酸（本地确认 2026-11-06）";
+  /** Hypotension threshold for S3/C1 (local decision MAP<=65, docs/20-21; quality original uses MAP<70
+   *  for S3/C1 and for its s3 hypotension leg -- divergence kept, pending formal reconciliation, docs/64). */
   public static final double MAP_LOW = 65;
   /** Lactate threshold for the shock gate (K1). */
   public static final double LACTATE_HIGH = 2;
@@ -73,6 +88,23 @@ public final class Icu05Rules {
     public List<String> bloodCultureKeywords = List.of("血培养");
     /** reviewTime (director doc) or orderTime. */
     public String cultureTimeField = "reviewTime";
+  }
+
+  /**
+   * Production entry point for the K1 window: called by Icu05SourceReader.collect once T0 is known,
+   * so the bedside card, the department board and research export all evaluate K1 with the same
+   * confirmed window instead of leaving it unset (which made septic_shock unreachable and the
+   * denominator structurally zero). Evidence built without this call (synthetic/unconfirmed)
+   * still yields K1_WINDOW_UNCONFIRMED; the general gate window is never inherited implicitly.
+   */
+  public static void applyK1Window(Evidence e) {
+    if (e == null || e.t0 == null) return;
+    Instant start = e.t0.minus(K1_BEFORE);
+    Instant floor = e.hospitalAdmission != null ? e.hospitalAdmission : e.icuAdmission;
+    if (floor != null && floor.isAfter(start) && !floor.isAfter(e.t0)) start = floor;
+    e.k1WindowStart = start;
+    e.k1WindowEnd = e.t0.plus(K1_AFTER);
+    e.k1WindowSource = K1_WINDOW_SOURCE;
   }
 
   // ---------------- dictionaries ----------------
@@ -248,6 +280,9 @@ public final class Icu05Rules {
     Map<String, Object> k2 = new LinkedHashMap<>(s4); k2.put("code", "K2"); k2.put("label", "血管活性药执行（宽口径）");
     Boolean k2v = (Boolean) s4.get("value");
     Double mapMin = (Double) s3.get("number");
+    // Local confirmed gate is K1 AND K2 (spec denominator definition + docs/21); quality's newer s3
+    // rule (K2 alone, or K1 with MAP<70) is not adopted: K2 or K1 alone stays suspected_review /
+    // suspected warning and never enters the denominator. See docs/64 divergence table.
     Boolean shock = all(k1v, k2v);
     gate.put("suspectedWarning", anyTrue(List.of(k1, k2)));
     gate.put("suspectedRule", "K1 或 K2，仅疑似预警，不计入质控分母");
@@ -311,7 +346,14 @@ public final class Icu05Rules {
               .thenComparing(p -> Objects.toString(p.sourceId, ""))).orElse(null);
       if (selected == null) reason = "DATA_MISSING_LAC";
     }
-    Map<String, Object> k1 = item("K1", "质控候选乳酸最高值", selected == null ? null : selected.value >= LACTATE_HIGH,
+    // While the window is still open (asOf before T0+1h) a below-threshold or missing maximum is
+    // not yet a negative: a later record inside the window can still raise it. Only >=2 is final.
+    boolean windowOpen = windowConfirmed && e.asOf != null && e.asOf.isBefore(e.k1WindowEnd);
+    Boolean k1Value = selected == null ? null
+        : selected.value >= LACTATE_HIGH ? Boolean.TRUE
+        : windowOpen ? null : Boolean.FALSE;
+    if (k1Value == null && windowOpen && (reason == null || "DATA_MISSING_LAC".equals(reason))) reason = "K1_WINDOW_OPEN";
+    Map<String, Object> k1 = item("K1", "质控候选乳酸最高值", k1Value,
         selected == null ? null : selected.time, selected == null ? "" : fmt(selected.value) + " mmol/L", reason);
     k1.put("threshold", "≥2 mmol/L"); k1.put("selection", e.k1Selection);
     k1.put("number", selected == null ? null : selected.value); k1.put("unit", "mmol/L");
@@ -483,15 +525,34 @@ public final class Icu05Rules {
     return latest;
   }
 
+  /**
+   * C3 fluids. Only actual infused volume (actualInfusedMl, ml) counts toward 1500 ml; the nominal
+   * bag volume (liquidMl, from drugExe.drugList[].liquidAmount) is never substituted, because the
+   * existing data path carries no verified actual-infused field (see Icu05SourceReader.readDrugs
+   * and docs/64). Tri-state: known actual sum >=1500 = met even if other records lack amounts;
+   * records exist but amounts are missing/partial and known sum <1500 = null (missing is not 0);
+   * no fluid execution record in the window with a successful source read = not met (FLUID_MISSING);
+   * complete known amounts below 1500 = not met (FLUID_INSUFFICIENT). Duplicate execution records
+   * (same sourceId) are counted once.
+   */
   static Map<String, Object> fluid(Evidence e, int hours, Instant t0, Instant limit, boolean drugFail) {
     String label = hours == 1 ? "1h 内开始补液" : "补液 ≥1500 ml";
     if (fluidDefaultMet(e, t0, limit)) {
-      return item("C3", label, Boolean.TRUE, null, "时窗内乳酸<2且MAP>65，默认完成", null);
+      Map<String, Object> m = item("C3", label, Boolean.TRUE, null, "时窗内乳酸<2且MAP>65，默认完成", null);
+      m.put("actualInfusedMlKnown", null); m.put("fluidRecordCount", null); m.put("amountComplete", false);
+      return m;
     }
-    if (drugFail) return item("C3", label, null, null, "", "SOURCE_ERROR");
-    double sum = 0; boolean incomplete = false; Instant firstTime = null; int count = 0;
+    if (drugFail) {
+      Map<String, Object> m = item("C3", label, null, null, "", "SOURCE_ERROR");
+      m.put("actualInfusedMlKnown", null); m.put("fluidRecordCount", null); m.put("amountComplete", false);
+      return m;
+    }
+    double sum = 0; boolean incomplete = false, anyKnown = false; Instant firstTime = null; int count = 0;
+    Set<String> seenRecords = new HashSet<>();
     for (Drug d : e.drugs) {
       if (d.start == null || d.start.isBefore(t0) || d.start.isAfter(limit)) continue;
+      // Same execution record read twice (e.g. pid stored as string and ObjectId) must not double-count.
+      if (d.sourceId != null && !seenRecords.add(d.sourceId)) continue;
       // Saline/glucose used as the carrier of another drug (e.g. 0.9%氯化钠 100ml + 美罗培南) is not resuscitation fluid.
       if (d.items.stream().anyMatch(it -> it.name != null && !it.name.isBlank() && fluidType(it.name) == null)) continue;
       for (DrugItem it : d.items) {
@@ -499,20 +560,28 @@ public final class Icu05Rules {
         if (it.liquidMl != null && it.liquidUnitKnown && it.liquidMl < FLUID_MIN_BAG_ML) continue;
         count++;
         if (firstTime == null || d.start.isBefore(firstTime)) firstTime = d.start;
-        if (it.actualInfusedMl == null || !it.liquidUnitKnown || it.actualInfusedMl < 0) incomplete = true; else sum += it.actualInfusedMl;
+        if (it.actualInfusedMl == null || !it.liquidUnitKnown || !Double.isFinite(it.actualInfusedMl) || it.actualInfusedMl < 0) incomplete = true;
+        else { sum += it.actualInfusedMl; anyKnown = true; }
       }
     }
+    Double knownMl = anyKnown ? sum : null;
     if (hours == 1) {
       Boolean v = count > 0;
-      String detail =
-          count == 0
-              ? ""
-              : (sum > 0 ? fmt(sum) + " ml" : count + " 条晶体/胶体执行");
-      return item("C3", "1h 内开始补液", v, firstTime, detail, v ? null : "FLUID_MISSING");
+      String detail = count == 0 ? ""
+          : knownMl != null && knownMl > 0 ? fmt(knownMl) + " ml" : count + " 条晶体/胶体执行";
+      Map<String, Object> m = item("C3", "1h 内开始补液", v, firstTime, detail, v ? null : "FLUID_MISSING");
+      m.put("actualInfusedMlKnown", knownMl); m.put("fluidRecordCount", count); m.put("amountComplete", !incomplete && count > 0);
+      return m;
     }
-    Boolean v = sum >= FLUID_THRESHOLD_ML ? Boolean.TRUE : incomplete ? null : Boolean.FALSE;
-    String detail = count == 0 ? "" : "累计 " + fmt(sum) + " ml" + (incomplete ? "（部分记录无量）" : "");
-    return item("C3", "补液 ≥1500 ml", v, firstTime, detail, v == null ? "FLUID_AMOUNT_INCOMPLETE" : v ? null : "FLUID_INSUFFICIENT");
+    Boolean v = count == 0 ? Boolean.FALSE
+        : sum >= FLUID_THRESHOLD_ML ? Boolean.TRUE : incomplete ? null : Boolean.FALSE;
+    String detail = count == 0 ? ""
+        : knownMl == null ? count + " 条晶体/胶体执行，实际执行量缺失"
+        : "实际执行量累计 " + fmt(knownMl) + " ml" + (incomplete ? "（部分记录无量）" : "");
+    String reason = v == null ? "FLUID_AMOUNT_INCOMPLETE" : v ? null : count == 0 ? "FLUID_MISSING" : "FLUID_INSUFFICIENT";
+    Map<String, Object> m = item("C3", "补液 ≥1500 ml", v, firstTime, detail, reason);
+    m.put("actualInfusedMlKnown", knownMl); m.put("fluidRecordCount", count); m.put("amountComplete", !incomplete && count > 0);
+    return m;
   }
 
   static Map<String, Object> vasopressor(String code, String label, Evidence e, Instant from, Instant to) {
@@ -630,11 +699,11 @@ public final class Icu05Rules {
 
   static List<String> limitations(Evidence e) {
     List<String> l = new ArrayList<>();
-    l.add("K1 暂按确认窗口内有效乳酸最高值判定 ≥2 mmol/L；窗口起止尚未确认时保持无法判定。仅用于本地质控候选筛查，需结合 K2、感染证据与人工复核，不等同临床确诊。");
+    l.add("K1 按 T0 前 2h 至 T0 后 1h（不早于本次入院）窗口内有效乳酸最高值判定 ≥2 mmol/L；窗口未关闭时低于阈值或缺失保持无法判定，不按不满足计。仅用于本地质控候选筛查，需结合 K2、感染证据与人工复核，不等同临床确诊。");
     l.add("乳酸、氧合指数取血气记录，按病案号关联，动/静脉标本未区分。");
     l.add("抗菌药、补液、升压药取执行用药的开始时间，药名按关键词与药品字典识别。");
     l.add("血培养取医嘱" + ("orderTime".equals(e.cultureTimeField) ? "开立时间" : "审核时间") + "，不等于实际采血时间。");
-    l.add("补液只计单独输注的晶体/胶体（作为其他药物溶媒、或单袋 <100 ml 的不计），仅累计单位已确认的实际输入量；整袋容量不视为实际输入量；未按体重 30 ml/kg 换算。");
+    l.add("补液只计单独输注的晶体/胶体（作为其他药物溶媒、或单袋 <100 ml 的不计），仅累计单位已确认的实际执行量；现有执行记录只有整袋标称量、无经核实的实际执行量字段，标称量不视为实际执行量，量缺失时 3h/6h 量判定保持无法判定、不按 0 计；未按体重 30 ml/kg 换算。");
     l.add("补液默认完成：时窗内最新有效乳酸 <2 mmol/L 且 MAP >65 mmHg 时，补液项直接计为完成，不要求输注记录；任一数值缺失、乳酸单位未确认、最新时点同刻冲突、或乳酸/血压来源读取失败与截断时，仍按实际输注记录判定。执行用药来源读取失败不影响该默认完成（依据生命体征），该情况下抗菌药等其他项仍显示无法判定，窗口不会因此判为达标。");
     l.add("先培养后抗菌：比较首剂抗菌药与首次血培养，均自门控起点（T0 前 24h，不早于入院）起查找；多巴酚丁胺、米力农等强心药不计为升压药。");
     l.add("自动判定与人工覆盖分别保留；感染部位确认未接入；质控候选结果不是临床诊断。");

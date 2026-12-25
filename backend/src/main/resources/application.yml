@@ -88,7 +88,7 @@ app:
 
   # ICU-05 感染性休克 Bundle（科室主任规则 v3）见 docs/13
   icu05:
-    # 仅规定选值方式；不启用尚未确认的 K1 时间窗口。
+    # K1 选值方式（最高值）；K1 窗口固定为 T0-2h~T0+1h（不早于入院），见 Icu05Rules.applyK1Window。
     k1-selection: ${ICU05_K1_SELECTION:maximum}
     blood-culture-keywords: ${ICU05_BLOOD_CULTURE_KEYWORDS:血培养}
     culture-time-field: ${ICU05_CULTURE_TIME_FIELD:reviewTime}

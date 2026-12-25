@@ -95,10 +95,10 @@ class KnowledgeBaseTest {
     writeVersion(dir,"a.json","v1","active","原文");writeVersion(dir,"b.json","v1","active","悄悄改变");
     assertThrows(IllegalStateException.class,()->kb(dir.toString()));
   }
-  @Test void bundledLocalRulesKeepHistoricalVersionsAndPendingK1() {
+  @Test void bundledLocalRulesKeepHistoricalVersionsAndK1Window() {
     KnowledgeBase kb=kb("");assertEquals(2,kb.history("icu05-rules").size());
     String gate=kb.get("icu05-gate").orElseThrow().text;
-    assertTrue(gate.contains("乳酸取值窗口待确认"));assertTrue(gate.contains("K1 且 K2"));assertTrue(gate.contains("MAP≤65"));
+    assertTrue(gate.contains("T0 前 2h 至 T0 后 1h"));assertTrue(gate.contains("K1 且 K2"));assertTrue(gate.contains("MAP≤65"));assertTrue(gate.contains("不进分母"));
     assertFalse(gate.contains("MAP<65"));assertTrue(kb.get("icu05-windows").orElseThrow().text.contains("最新"));
   }
 

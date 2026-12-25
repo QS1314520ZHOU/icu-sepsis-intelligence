@@ -130,4 +130,45 @@ class Icu05BoardServiceTest {
     assertEquals(before.get("denominator"),after.get("denominator")); assertEquals(before.get("windows"),after.get("windows"));
   }
  @Test void failureReasonsCountEachPatientOnceAndExcludeUnknownWindows(){var failed=c("one","septic_shock",true,w("1h","not_met",NOW,List.of("AB_MISSING","AB_MISSING")));var unknown=c("two","septic_shock",true,w("1h","unknown",NOW,List.of("AB_MISSING")));var out=Icu05BoardService.aggregate(List.of(failed,unknown),NOW);var reasons=(List<Map<String,Object>>)out.get("failureReasons");assertEquals(1,reasons.size());assertEquals(1,reasons.get(0).get("cases"));assertEquals("1h",reasons.get(0).get("window"));}
+
+  /** K-02b: with the production K1 window applied, a confirmed case enters the denominator (not structurally 0);
+   *  a suspected-only case does not. Synthetic fixture; pending mvn verification (docs/64). */
+  @Test void productionK1WindowMakesDenominatorReachableAndSuspectedExcluded() {
+    java.util.function.Supplier<org.icu.sepsis.sepsis.Icu05Rules.Evidence> fixture = () -> {
+      org.icu.sepsis.sepsis.Icu05Rules.Evidence e = new org.icu.sepsis.sepsis.Icu05Rules.Evidence();
+      e.k1Selection = "maximum";
+      e.t0 = NOW.minusSeconds(7 * 3600); e.asOf = NOW;
+      e.icuAdmission = e.t0.minusSeconds(1800); e.hospitalAdmission = e.t0.minusSeconds(5 * 3600);
+      e.admissionType = "入院"; e.diagnosisText = "肺炎|脓毒症";
+      e.vasoDictionary.add("去甲肾上腺素注射液");
+      e.lactate.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(e.t0.plusSeconds(1200), 4.6, null, "lac"));
+      e.map.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(e.t0.plusSeconds(600), 58, "IBP", "map"));
+      org.icu.sepsis.sepsis.Icu05Rules.Drug vaso = new org.icu.sepsis.sepsis.Icu05Rules.Drug();
+      vaso.start = e.t0.plusSeconds(2100); vaso.sourceId = "SmartCare.drugExe:vaso";
+      vaso.items.add(new org.icu.sepsis.sepsis.Icu05Rules.DrugItem("去甲肾上腺素注射液", 50.0));
+      vaso.actions.add(new org.icu.sepsis.sepsis.Icu05Rules.Action(vaso.start, "start"));
+      e.drugs.add(vaso);
+      org.icu.sepsis.sepsis.Icu05Rules.applyK1Window(e);
+      return e;
+    };
+    Map<String,Object> confirmed = org.icu.sepsis.sepsis.Icu05Rules.evaluate(fixture.get());
+    confirmed.put("available", true);
+    assertEquals("septic_shock", confirmed.get("status"));
+    Patient p1 = new Patient(); p1.id = "confirmed"; p1.encounterId = "e1";
+    Map<String,Object> board = Icu05BoardService.aggregate(List.of(new Icu05BoardService.Case(p1, confirmed)), NOW);
+    assertEquals(1, board.get("denominator"), "formal denominator must no longer be structurally zero");
+    assertEquals(1, board.get("septicShock"));
+
+    org.icu.sepsis.sepsis.Icu05Rules.Evidence suspectedEvidence = fixture.get();
+    suspectedEvidence.lactate.clear();
+    suspectedEvidence.lactate.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(
+        suspectedEvidence.t0.plusSeconds(1200), 1.2, null, "lac-low"));
+    Map<String,Object> suspected = org.icu.sepsis.sepsis.Icu05Rules.evaluate(suspectedEvidence);
+    suspected.put("available", true);
+    assertNotEquals("septic_shock", suspected.get("status"));
+    Patient p2 = new Patient(); p2.id = "suspected"; p2.encounterId = "e2";
+    Map<String,Object> board2 = Icu05BoardService.aggregate(
+        List.of(new Icu05BoardService.Case(p1, confirmed), new Icu05BoardService.Case(p2, suspected)), NOW);
+    assertEquals(1, board2.get("denominator"), "suspected-only case must not enter the denominator");
+  }
 }
