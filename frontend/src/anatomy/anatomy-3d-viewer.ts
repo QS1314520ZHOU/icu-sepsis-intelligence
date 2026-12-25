@@ -3,10 +3,21 @@ import {
   AfterViewInit, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, ViewChild,
 } from '@angular/core';
 import {
-  ANATOMY_ATTRIBUTION, ANATOMY_LAYERS, ANATOMY_SYSTEMS, MESH_TO_SYSTEM, STATUS_HIGHLIGHT,
-  isAnatomySystemKey, modelUrlForGender, normalizeStatus,
+  ANATOMY_ATTRIBUTION, ANATOMY_LAYERS, ANATOMY_SUPPLEMENTS, ANATOMY_SYSTEMS, MESH_TO_SYSTEM,
+  STATUS_HIGHLIGHT, isAnatomySystemKey, modelUrlForGender, normalizeStatus,
 } from './anatomy-structure-registry';
-import type { AnatomyLayerKey, AnatomyOrganState, AnatomyPick, AnatomySystemKey } from './anatomy-types';
+import type {
+  AnatomyLayerKey, AnatomyOrganState, AnatomyPick, AnatomySupplement, AnatomySystemKey,
+} from './anatomy-types';
+import { CoagulationMechanismViewer } from './coagulation-mechanism-viewer';
+
+/** 结构基础不透明度（registry 配置，如肺叶略透以便看见内部支气管树） */
+const STRUCTURE_OPACITY = new Map<string, number>(
+  (Object.keys(ANATOMY_SYSTEMS) as AnatomySystemKey[])
+    .flatMap((key) => ANATOMY_SYSTEMS[key].structures)
+    .filter((s) => s.opacity !== undefined)
+    .map((s) => [s.mesh, s.opacity as number]),
+);
 
 /** GLB 字节缓存：同性别模型跨患者/重挂载不重复下载（解析仍逐实例，材质互不干扰） */
 const bufferCache = new Map<string, Promise<ArrayBuffer>>();
@@ -38,17 +49,25 @@ function fetchModel(url: string, onProgress: (pct: number) => void): Promise<Arr
 @Component({
   selector: 'anatomy-3d-viewer',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, CoagulationMechanismViewer],
   styleUrl: './anatomy-3d-viewer.css',
   template: `
     <div class="viewer" [attr.aria-busy]="loading">
-      <div class="stage" #stage role="img" aria-label="六大系统三维解剖模型，可旋转缩放，点击器官查看对应系统证据">
+      <div class="toolbar" *ngIf="selected === 'coagulation' && !loading">
+        <span class="group" role="group" aria-label="凝血视图">
+          <button type="button" [class.on]="!mechanismMode" (click)="mechanismMode = false">全身血管定位</button>
+          <button type="button" [class.on]="mechanismMode" (click)="mechanismMode = true">局部机制示意</button>
+        </span>
+      </div>
+      <coagulation-mechanism-viewer *ngIf="selected === 'coagulation' && mechanismMode && !loading"
+        (failed)="mechanismMode = false"></coagulation-mechanism-viewer>
+      <div class="stage" #stage [style.display]="mechanismActive ? 'none' : ''" role="img" aria-label="六大系统三维解剖模型，可旋转缩放，点击器官查看对应系统证据">
         <div class="loading" *ngIf="loading">
           <div class="bar"><i [style.width.%]="progress"></i></div>
           <span>模型加载中 {{ progress }}%</span>
         </div>
       </div>
-      <div class="toolbar" *ngIf="!loading">
+      <div class="toolbar" *ngIf="!loading && !mechanismActive">
         <span class="group" role="group" aria-label="视角">
           <button type="button" (click)="setView('front')">正面</button>
           <button type="button" (click)="setView('back')">背面</button>
@@ -63,7 +82,7 @@ function fetchModel(url: string, onProgress: (pct: number) => void): Promise<Arr
           <button type="button" *ngIf="hiddenMeshes.size" (click)="restoreHidden()">恢复器官</button>
         </span>
       </div>
-      <div class="toolbar" *ngIf="!loading">
+      <div class="toolbar" *ngIf="!loading && !mechanismActive">
         <span class="group layers" role="group" aria-label="图层">
           <button type="button" *ngFor="let layer of layers" [class.on]="layerOn[layer.key]"
             [attr.aria-pressed]="layerOn[layer.key]" (click)="toggleLayer(layer.key)">{{ layer.label }}</button>
@@ -77,7 +96,8 @@ function fetchModel(url: string, onProgress: (pct: number) => void): Promise<Arr
             (input)="setClipPos($any($event.target).value)" aria-label="剖切位置">
         </label>
       </div>
-      <p class="picked" *ngIf="pickedLabel">已选：{{ pickedLabel }}<span *ngIf="systemNote"> · {{ systemNote }}</span></p>
+      <p class="picked" *ngIf="pickedLabel && !mechanismActive">已选：{{ pickedLabel }}<span *ngIf="systemNote"> · {{ systemNote }}</span></p>
+      <p class="picked" *ngIf="supplementFailed && !mechanismActive">补充结构（肺叶/肝肾血管）加载失败，已显示基础模型</p>
       <p class="attribution">{{ attribution }}</p>
     </div>`,
 })
@@ -102,6 +122,13 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
   layers = ANATOMY_LAYERS;
   layerOn: Record<AnatomyLayerKey, boolean> = { skin: true, muscles: false, skeleton: false, organs: true, vessels: true, nerves: true };
   attribution = ANATOMY_ATTRIBUTION;
+  /** 凝血局部机制示意开关（默认全身血管定位；机制图不接收患者状态） */
+  mechanismMode = false;
+  supplementFailed = false;
+
+  get mechanismActive(): boolean {
+    return this.selected === 'coagulation' && this.mechanismMode && !this.loading;
+  }
 
   private three: any = null;
   private renderer: any = null;
@@ -135,7 +162,7 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
       void this.init();
       return;
     }
-    if (this.scene) this.applyState();
+    if (this.scene) { this.applyState(); this.resize(); }
   }
 
   ngOnDestroy(): void {
@@ -178,21 +205,38 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
       this.three = THREE;
 
       const url = modelUrlForGender(this.gender);
-      const [buffer, catalogColors] = await Promise.all([
+      const female = this.gender === '女';
+      const [buffer, catalogColors, supplements] = await Promise.all([
         fetchModel(url, (pct) => { if (gen === this.generation) this.progress = pct; }),
         this.loadCatalogColors(),
+        // 补充模型（肺叶/肝肾血管）失败不阻断基础模型，界面明示
+        Promise.all(ANATOMY_SUPPLEMENTS.map(async (sup) => {
+          try {
+            return { sup, buffer: await fetchModel(female ? sup.urlFemale : sup.urlMale, () => {}) };
+          } catch { return { sup, buffer: null as ArrayBuffer | null }; }
+        })),
       ]);
       if (this.disposed || gen !== this.generation) return;
 
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
-      const gltf: any = await new Promise((resolve, reject) =>
-        loader.parse(buffer.slice(0), '', resolve, reject));
+      const parse = (buf: ArrayBuffer) => new Promise<any>((resolve, reject) =>
+        loader.parse(buf.slice(0), '', resolve, reject));
+      const gltf: any = await parse(buffer);
       if (this.disposed || gen !== this.generation) return;
 
       this.loadedGender = this.gender;
       this.setupScene(THREE, OrbitControls);
       this.adoptModel(gltf.scene, catalogColors);
+      this.supplementFailed = false;
+      for (const { sup, buffer: supBuffer } of supplements) {
+        if (!supBuffer) { this.supplementFailed = true; continue; }
+        try {
+          const supGltf: any = await parse(supBuffer);
+          if (this.disposed || gen !== this.generation) return;
+          this.adoptSupplement(supGltf.scene, sup, female);
+        } catch { this.supplementFailed = true; }
+      }
       this.loading = false;
       this.applyState();
       this.resetView();
@@ -289,6 +333,47 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
     this.scene.add(root);
   }
 
+  /**
+   * 补充模型接入：几何为上游原样，对位变换（registry 配置）在此应用到 mesh 节点。
+   * 与基础模型同名 mesh 不覆盖；血管补充与合并血管 mesh 空间重合，
+   * 用 polygonOffset 避免共面闪烁。
+   */
+  private adoptSupplement(root: any, sup: AnatomySupplement, female: boolean): void {
+    const THREE = this.three;
+    const structureColor = new Map<string, string>();
+    for (const key of Object.keys(ANATOMY_SYSTEMS) as AnatomySystemKey[]) {
+      for (const s of ANATOMY_SYSTEMS[key].structures) structureColor.set(s.mesh, s.color);
+    }
+    root.traverse((obj: any) => {
+      if (!obj.isMesh) return;
+      const name = String(obj.name || '');
+      if (this.meshes.has(name)) return;
+      const override = sup.meshTransforms?.[name];
+      const t = override ? (female ? override.female : override.male)
+        : (female ? sup.transformFemale : sup.transformMale);
+      obj.position.set(t.position[0], t.position[1], t.position[2]);
+      obj.rotation.set(t.rotationX ?? 0, 0, 0);
+      if (Array.isArray(t.scale)) obj.scale.set(t.scale[0], t.scale[1], t.scale[2]);
+      else obj.scale.setScalar(t.scale);
+      const color = structureColor.get(name) ?? sup.extraColors?.[name]
+        ?? ANATOMY_LAYERS.find((l) => l.key === sup.layer)?.color ?? '#c9a294';
+      obj.material = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(color),
+        roughness: 0.72,
+        metalness: 0.02,
+        transparent: true,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      this.meshes.set(name, obj);
+      this.meshLayer.set(name, sup.layer);
+      this.baseColors.set(name, color);
+    });
+    this.scene.add(root);
+  }
+
   /** 按当前系统/状态/图层/透明度/剖切统一刷新可见性与高亮 */
   private applyState(): void {
     if (!this.scene) return;
@@ -310,9 +395,9 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
 
       const mat = mesh.material;
       const base = new THREE.Color(this.baseColors.get(name));
-      let opacity = 1;
+      let opacity = STRUCTURE_OPACITY.get(name) ?? 1;
       if (layer === 'skin') opacity = this.skinOpacity / 100;
-      else if (selectedKey && !inSystem && !this.onlySystem) opacity = 0.16; // 非当前系统退为背景
+      else if (selectedKey && !inSystem && !this.onlySystem) opacity = Math.min(opacity, 0.16); // 非当前系统退为背景
       mat.opacity = opacity;
       mat.depthWrite = opacity > 0.6;
       mat.color.copy(base);
@@ -387,6 +472,7 @@ export class Anatomy3DViewer implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   resetView(): void {
+    this.mechanismMode = false;
     this.onlySystem = false;
     this.hiddenMeshes.clear();
     this.pickedMesh = '';

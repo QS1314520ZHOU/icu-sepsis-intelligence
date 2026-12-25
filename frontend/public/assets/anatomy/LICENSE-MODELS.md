@@ -15,3 +15,8 @@ by the `open-anatomy-3d` package.
 
 No warranties are given. The models are for education and visualisation and
 are not suitable for diagnosis or any clinical decision.
+
+The supplement models in this directory (`lung-parenchyma-male.glb`,
+`lung-parenchyma-female.glb`, `hepatic-renal-vessels.glb`) are likewise
+CC BY 4.0; sources, original files, SHA256 and derivations are recorded in
+`manifest.json` and `ATTRIBUTION.md`.

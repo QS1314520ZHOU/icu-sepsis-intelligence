@@ -1,1 +1,158 @@
-{"attribution":"Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0); female organs: Human Reference Atlas 3D Reference Organs, HuBMAP (CC BY 4.0); female body: MakeHuman (CC0). Modified by open-anatomy-3d (https://github.com/MervinR07/open-anatomy-3d), CC BY 4.0.","files":[{"bytes":7614076,"name":"anatomy-male.glb","sha256":"25248bef02f0ca43eedbd25231f8b6f9681865a57016f9d5e352d407407336c7"},{"bytes":8134732,"name":"anatomy-female.glb","sha256":"2eee011f8cb7a189af0757f5e287754e84276dd084faeb2daca45572942f4ce2"},{"bytes":23585,"name":"catalog.json","sha256":"485cbdca2d5bdb19fc233151672780996394e956da75442a50f79cd593d03657"}],"license":"CC BY 4.0 (models and catalog); MIT (package code, not redistributed)","modified":"No modification to GLB/catalog files; colors and visibility are applied at render time only.","notice":"For medical visualisation and education only; not a diagnostic tool.","package":"open-anatomy-3d","repository":"https://github.com/MervinR07/open-anatomy-3d","source":"https://www.npmjs.com/package/open-anatomy-3d","version":"0.1.0"}
+{
+  "attribution": "Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0); female organs and lung parenchyma: Human Reference Atlas 3D Reference Organs, HuBMAP (CC BY 4.0); female body: MakeHuman (CC0). Modified by open-anatomy-3d (https://github.com/MervinR07/open-anatomy-3d), CC BY 4.0.",
+  "files": [
+    {
+      "bytes": 7614076,
+      "name": "anatomy-male.glb",
+      "sha256": "25248bef02f0ca43eedbd25231f8b6f9681865a57016f9d5e352d407407336c7"
+    },
+    {
+      "bytes": 8134732,
+      "name": "anatomy-female.glb",
+      "sha256": "2eee011f8cb7a189af0757f5e287754e84276dd084faeb2daca45572942f4ce2"
+    },
+    {
+      "bytes": 23585,
+      "name": "catalog.json",
+      "sha256": "485cbdca2d5bdb19fc233151672780996394e956da75442a50f79cd593d03657"
+    },
+    {
+      "bytes": 492392,
+      "name": "lung-parenchyma-male.glb",
+      "sha256": "ed9bba6417de0f66189c2a9d02d58eb8f5ccedd7ec8f915a202bf9f2243cb2c3"
+    },
+    {
+      "bytes": 919084,
+      "name": "lung-parenchyma-female.glb",
+      "sha256": "3008e67ba313c53cbbf1a347dc84432c0fb9150703b88057a9ecc8ce6939f745"
+    },
+    {
+      "bytes": 459252,
+      "name": "hepatic-renal-vessels.glb",
+      "sha256": "cfcb5b73b4d34367509bd29964dd82045203f0179221e04399b3c3e2207e7208"
+    }
+  ],
+  "license": "CC BY 4.0 (models and catalog); MIT (package code, not redistributed)",
+  "modified": "Base GLB/catalog unmodified. Supplement GLBs derived as documented in 'supplements' (geometry verbatim, grouping/extraction only; alignment transforms at load time). Colors and visibility applied at render time only.",
+  "notice": "For medical visualisation and education only; not a diagnostic tool.",
+  "package": "open-anatomy-3d",
+  "repository": "https://github.com/MervinR07/open-anatomy-3d",
+  "source": "https://www.npmjs.com/package/open-anatomy-3d",
+  "version": "0.1.0",
+  "supplements": [
+    {
+      "name": "lung-parenchyma-male.glb / lung-parenchyma-female.glb",
+      "source": "Human Reference Atlas 3D Reference Organ, lung male/female v1.4",
+      "sourceUrls": [
+        "https://cdn.humanatlas.io/digital-objects/ref-organ/lung-male/v1.4/assets/3d-vh-m-lung.glb",
+        "https://cdn.humanatlas.io/digital-objects/ref-organ/lung-female/v1.4/assets/3d-vh-f-lung.glb"
+      ],
+      "originalFiles": [
+        {
+          "name": "3d-vh-m-lung.glb",
+          "bytes": 10942332,
+          "sha256": "bba95516fa993ac45c3b1c53f32b58d97232ffd78ae56397e5a2589c6ce4903d"
+        },
+        {
+          "name": "3d-vh-f-lung.glb",
+          "bytes": 23255188,
+          "sha256": "101f48ec64f2ed762fde03fc1193eaae583a0d35c47b72a9ca007d72eefb5f71"
+        }
+      ],
+      "license": "CC BY 4.0 (all HRA 3D reference objects, per humanatlas.io 3D reference library terms)",
+      "derivation": "Lung-lobe subtrees extracted (tracheobronchial tree excluded, existing bronchi kept); segment meshes merged per lobe with index offset only, vertex data verbatim. Alignment transform applied at load time from anatomy-structure-registry.ts (male scale 0.95, female 0.92, translation to existing thorax). Original GLBs not redistributed (size); geometry unmodified.",
+      "meshes": [
+        "lung_upper_l",
+        "lung_lower_l",
+        "lung_upper_r",
+        "lung_middle_r",
+        "lung_lower_r",
+        "lung_hilum_l",
+        "lung_hilum_r"
+      ],
+      "coordinateRangeOriginal": "metres, Y-up, +X left, +Z anterior; male x[-0.125,0.134] y[0.386,0.615] z[-0.092,0.097]; female x[-0.131,0.121] y[0.367,0.590] z[-0.156,-0.004]"
+    },
+    {
+      "name": "hepatic-renal-vessels.glb",
+      "source": "BodyParts3D 4.0 (isa/partof obj_99), The Database Center for Life Science",
+      "sourceUrls": [
+        "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
+        "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html"
+      ],
+      "originalFiles": [
+        {
+          "name": "FJ1853.obj",
+          "concept": "FMA50735 Hepatic portal vein",
+          "sha256": "033e2fe7d2dbf780eb7d52ecf94408bd1376ac12c0e94ca190e49ed32e74f472"
+        },
+        {
+          "name": "FJ1893.obj",
+          "concept": "FMA15415 Left portal vein",
+          "sha256": "0204de076eb2e591e59968f1d188d9bdb093d55664abf92217a81370905adb5a"
+        },
+        {
+          "name": "FJ1913.obj",
+          "concept": "FMA15414 Right portal vein",
+          "sha256": "3f38f515e67bad82737dee6123b68c736f9dedde2880f5fea74b311091983aed"
+        },
+        {
+          "name": "FJ3078.obj",
+          "concept": "FMA14771 Common hepatic artery",
+          "sha256": "24ef0751764277aa0b122eeec82ea1b411a70718747e06f58ed2ef92b3195a9c"
+        },
+        {
+          "name": "FJ3081.obj",
+          "concept": "FMA14772 Hepatic artery proper",
+          "sha256": "b81f270dba0ff5d1a770ada3763db0682197fb4ab6d46290d2078fa769886eb0"
+        },
+        {
+          "name": "FJ2416.obj",
+          "concept": "FMA14338 Right hepatic vein",
+          "sha256": "8550847d2fafaf7b4a141e2c902317647675f60ef70caad45bd55587b4462481"
+        },
+        {
+          "name": "FJ2414.obj",
+          "concept": "FMA14340 Middle hepatic vein",
+          "sha256": "ca2ab0a9e536b54d19288c8190dc8584f7fa570b6fa8a307ff334e8a4252694d"
+        },
+        {
+          "name": "FJ2415.obj",
+          "concept": "FMA14339 Left hepatic vein",
+          "sha256": "b4e982b06f71c9cef992e486e776614f58329d085a5fe87b6b2a0829b2df1548"
+        },
+        {
+          "name": "FJ2046.obj",
+          "concept": "FMA14753 Left renal artery",
+          "sha256": "40d442a808a7ae9fb727a7c8d494a1afef8b407e93ecdac142bc224ae803440c"
+        },
+        {
+          "name": "FJ2038.obj",
+          "concept": "FMA14752 Right renal artery",
+          "sha256": "31fabe27d8dda3a22d05ada3b3232aa02b527cfea54f08363be6a385aa2da7f5"
+        },
+        {
+          "name": "FJ3477.obj",
+          "concept": "FMA14336 Left renal vein",
+          "sha256": "19bc906e42b0e7961367d6ae03c180f8afd0a2d04a5466db267172dc576ea70c"
+        },
+        {
+          "name": "FJ3577.obj",
+          "concept": "FMA14335 Right renal vein",
+          "sha256": "9a8497095c8aa83e1257b206efb73cc6f2c6308dc8c7d40ee54e4fbef1c9d2b0"
+        }
+      ],
+      "license": "CC BY 4.0 (BodyParts3D database terms updated 2025-02-27; attribution: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International)",
+      "derivation": "OBJ vertices/normals stored verbatim in original millimetre coordinates (x left+, y posterior+, z up+), grouped per named vessel. Male alignment is the deterministic same-source transform world=(x/1000+0.0006, z/1000+0.078, -y/1000-0.101) applied at load time; female alignment is an affine approximation anchored on liver/kidney bounding boxes (no same-source female elements).",
+      "meshes": [
+        "portal_vein",
+        "hepatic_artery",
+        "hepatic_veins",
+        "renal_artery_l",
+        "renal_artery_r",
+        "renal_vein_l",
+        "renal_vein_r"
+      ],
+      "coordinateRangeOriginal": "millimetres; portal_vein x[-101.5,56.4] y[-199.5,-66.9] z[1062.3,1157.6]; hepatic_artery x[-22.4,5.8] y[-151.5,-126.9] z[1075.2,1111.7]; hepatic_veins x[-108.3,51.9] y[-189.5,-76.1] z[1095.9,1166.0]; renal arteries/veins x[-42.3,39.5] y[-132.4,-89.6] z[1021.1,1049.8]"
+    }
+  ]
+}

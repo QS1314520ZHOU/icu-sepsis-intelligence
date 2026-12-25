@@ -95,23 +95,80 @@ async function main() {
   }
   await shot('84-anatomy3d-picked.png');
 
-  // 女性模型 + 刷新重验
+  // 第二轮补充结构：肺叶 / 肝血管 / 肾血管（仅当前系统取景核对对位）
+  await page.click('button:has-text("恢复默认")');
+  for (const [label, shotName] of [
+    ['呼吸', '86-anatomy3d-lung-lobes.png'],
+    ['肝脏', '87-anatomy3d-hepatic-vessels.png'],
+    ['肾脏', '88-anatomy3d-renal-vessels.png'],
+  ]) {
+    await page.click(`nav button:has-text("${label}")`);
+    await page.click('button:has-text("仅当前系统")');
+    await page.waitForTimeout(500);
+    await shot(shotName);
+    await page.click('button:has-text("显示全部")');
+    await page.waitForTimeout(300);
+  }
+
+  // 肝血管对位核对：隐藏肝脏后门静脉/肝动脉/肝静脉应完整显露于肝门区
+  await page.click('nav button:has-text("肝脏")');
+  await page.click('button:has-text("仅当前系统")');
+  await page.waitForTimeout(500);
+  const liverBox = await page.locator('.stage canvas').boundingBox();
+  let liverPicked = '';
+  for (const [fx, fy] of [[0.5, 0.42], [0.46, 0.45], [0.54, 0.4], [0.5, 0.5], [0.44, 0.4]]) {
+    await page.mouse.click(liverBox.x + liverBox.width * fx, liverBox.y + liverBox.height * fy);
+    await page.waitForTimeout(300);
+    liverPicked = await page.locator('.picked').textContent().catch(() => '');
+    if (liverPicked.includes('肝脏')) break;
+  }
+  if (liverPicked.includes('肝脏')) {
+    await page.click('button:has-text("隐藏该器官")');
+    await page.waitForTimeout(500);
+  }
+  await shot('92-anatomy3d-hepatic-vessels-exposed.png');
+  await page.click('button:has-text("恢复器官")').catch(() => {});
+  await page.click('button:has-text("显示全部")');
+  await page.waitForTimeout(300);
+
+  // 凝血局部机制示意：默认正常阶段 → 血栓致狭窄阶段
+  await page.click('nav button:has-text("凝血")');
+  await page.click('button:has-text("局部机制示意")');
+  await page.waitForTimeout(900);
+  const mechanismLabel = await page.locator('text=非真实患者解剖').first().textContent().catch(() => '');
+  await shot('89-anatomy3d-coagulation-mechanism.png');
+  await page.click('button:has-text("血栓致管腔狭窄")').catch(() => {});
+  await page.waitForTimeout(900);
+  await shot('90-anatomy3d-coagulation-stenosis.png');
+  await page.click('button:has-text("全身血管定位")');
+  await page.waitForTimeout(400);
+
+  // 女性模型 + 女性肺叶对位 + 刷新重验
   await page.click('button:has-text("女性模型")');
   await waitModel();
   await shot('85-anatomy3d-female.png');
+  await page.click('nav button:has-text("呼吸")');
+  await page.click('button:has-text("仅当前系统")');
+  await page.waitForTimeout(500);
+  await shot('91-anatomy3d-female-lung-lobes.png');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitModel();
 
   await browser.close();
   server.close();
 
+  const supplementRequests = [...new Set(local)].filter((u) => /lung-parenchyma|hepatic-renal-vessels/.test(u));
   const report = {
     loadMs, picked: picked || '(未命中，见截图人工核对)',
+    mechanismLabel: mechanismLabel || '(未找到机制示意标注)',
+    supplementRequests,
     externalRequests: external, localRequestCount: local.length,
     localRequests: [...new Set(local)], failures,
   };
   console.log(JSON.stringify(report, null, 2));
   if (external.length) { console.error('FAIL: 存在外部请求'); process.exit(1); }
+  if (supplementRequests.length < 3) { console.error('FAIL: 补充模型未全部从本地加载', supplementRequests); process.exit(1); }
+  if (!mechanismLabel) { console.error('FAIL: 凝血机制示意标注缺失'); process.exit(1); }
   console.log('OFFLINE OK: 断网拦截下 3D 与六系统交互正常，无外部请求');
 }
 
