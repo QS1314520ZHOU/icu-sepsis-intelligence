@@ -224,9 +224,15 @@ public final class Icu05Rules {
     if (any(n, VASO_KEYWORDS)) return true;
     return dictionaryHit(n, dictionary);
   }
+  /**
+   * Wide dictionary screening (K2 宽口径): independent of the strict vasopressor
+   * list, so a dictionary-listed inotrope still hits wide while
+   * {@link #isVasoStrict}/{@link #isVasopressor} stay false for it. Only known
+   * configDrug noise misclassifications (VASO_DICTIONARY_EXCLUDE) are excluded.
+   */
   public static boolean isVasoWide(String name, Set<String> dictionary) {
     String n = norm(name);
-    return !n.isEmpty() && !any(n, INOTROPES) && !any(n, VASO_DICTIONARY_EXCLUDE)
+    return !n.isEmpty() && !any(n, VASO_DICTIONARY_EXCLUDE)
         && dictionaryHit(n, dictionary);
   }
   public static boolean isVasoStrict(String name) {

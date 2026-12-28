@@ -177,7 +177,8 @@ classic 分数。
 临床定版）；draft-demo 审批状态保留明示，未无声转正。
 
 测试：新增后端 OrganSofaRulesTest（绿灯门槛/恒灰清零/设备亮灯与例外/AKI 消退/镇静/SOFA
-缺失标注）；本机无 Java/Maven，后端测试**未运行**，待 `mvn test` 复跑。前端 npm test 133/133、
+缺失标注）；后端测试已于 2026-12-28 实跑（本地 AI 全量 562 项 0 失败 6 跳过；本机排除
+localhost 模拟 HTTP 三类后运行 510 项 0 失败 6 跳过，见下节）。前端 npm test 133/133、
 tsc、ng build 通过；离线验收与模拟截图见提交说明。
 
 ## 九、Q3 真实数据校验后 P0/P1 修复（2026-12-25，用户确认全修）
@@ -194,13 +195,15 @@ OrganSofaRulesTest 1 项失败。本批按校验报告逐项修复：
 | 3 肌酐映射与换算 | ✅ | cr/KWSCR 入映射；mmol/L 且数值≤5 时 ×1000 换算 μmol/L 并标注，量级异常不换算进人工队列。其余 SOFA 检验码（PLT/TBIL/sCr）报告确认已映射、单位识别率 100% |
 | 4 短时通气例外收紧 | ✅ | 例外须 ≥2 条途径记录链或此前不同途径证明起始时间；单条记录不再命中例外，失败测试按原断言修复 |
 | 5 生理范围门禁 | ✅ | `PhysiologicRanges` 伪影门禁（SBP/MAP 10–300、SpO2 10–100、HR/RR/TEMP/GCS/RASS/乳酸/P/F/检验范围，与 ClinicalRules.valid 一致），读取层标记 invalid、判定层 usable 复核，计入数据质量 |
-| 6 升压药字典 | ✅ | norm 剥前导标记/括号/规格后缀，字典两侧归一化匹配；排除表扩充硝酸甘油/硝普钠等噪声名，isVasoWide 同步排除，防字典修复引入假阳性 |
+| 6 升压药字典 | ✅ | norm 剥前导标记/括号/规格后缀，字典两侧归一化匹配；排除表扩充硝酸甘油/硝普钠等噪声名，isVasoWide 同步排除该噪声表，防字典修复引入假阳性；宽字典筛查独立于严格升压药清单，正性肌力药不因 INOTROPES 被宽口径排除（严格口径不变） |
 | 7 asOf 回放 | ✅ | GET /deterioration 支持可选 asOf（只读、默认 now、未来拒绝），供历史截面复测 |
 
 测试：新增 LabAttributionRulesTest、DeviceSignalsTest 及 OrganSofaRulesTest/Icu05RulesTest
 增补用例（自动归属分流、设备状态词与管道生命周期、伪影门禁、在位阻断绿灯、字典噪声排除）；
-本机无 Java/Maven，后端测试**未运行**，待本地 `mvn test` 复跑（修复前 529 测试 1 失败，
-预期全绿但未验证，不伪造）。前端 npm test 133/133、ng build 通过，离线验收见提交说明。
+后端测试已于 2026-12-28 实跑：本地 AI 工作区全量 562 项、0 失败、6 跳过；本机
+（Temurin JDK 17 + Maven，Java 连不上 localhost，排除依赖 localhost 模拟 HTTP 的
+`AiAssistServiceTest`、`LlmClientParseTest`、`BlbcjlClientTest` 三类）运行 510 项、
+0 失败、0 错误、6 跳过，BUILD SUCCESS。前端 npm test 133/133、ng build 通过，离线验收见提交说明。
 
 待现场复测（同一批 7–9 月数据回放对比）：肾/凝血/肝恒灰率与 SOFA 总分可算率、
 设备信号命中（11 例管道患者）、检验假阴性灰置例数、nurseRecords 时间字段与

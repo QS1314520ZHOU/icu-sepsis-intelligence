@@ -11,7 +11,7 @@ class DeviceSignalsTest {
 
   List<String> codes(String desc) {
     return DeviceSignals.fromNurseNote("p", "stay", "ICU", desc, now, "n1")
-        .stream().map(o -> o.parameterCode).toList();
+        .stream().map(o -> o.parameterCode).collect(java.util.stream.Collectors.toList());
   }
 
   @Test void nurseNoteRunningLightsStoppedOnlyPresence() {

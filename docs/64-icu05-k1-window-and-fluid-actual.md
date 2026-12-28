@@ -41,7 +41,7 @@ Evidence 仍返回 `K1_WINDOW_UNCONFIRMED`（不隐式沿用门控窗口），�
   生产形态 Evidence（applyK1Window 后）→ `septic_shock`、pool eligible=true。
 - `Icu05BoardServiceTest.productionK1WindowMakesDenominatorReachableAndSuspectedExcluded`：
   看板聚合 denominator=1；仅 K2 成立的疑似病例加入后 denominator 仍为 1。
-- 边界/缺失/开窗/来源失败/人工覆盖见新测试类（见 §4，未运行声明）。
+- 边界/缺失/开窗/来源失败/人工覆盖见新测试类（见 §4，实跑结果）。
 
 ## 2. 补液实际量（K-02c）：来源核查结论
 
@@ -82,12 +82,12 @@ Evidence 仍返回 `K1_WINDOW_UNCONFIRMED`（不隐式沿用门控窗口），�
 | MAP 取值 | 保留门控/时窗内最低值，含 IBP+NIBP 并标注通道 | 原版代码仅无创、与其文档「有创+无创」不符；Java 与文档一致，不回退 |
 | 确认门控 | 保留 K1∧K2，不改 s3（K2 单独或 K1∧MAP<70） | 分母定义（spec §一/§3.3）+ 本地确认；s3 会让 K2 单独进分母，与疑似不进分母定版冲突 |
 | 诊断前五条/否定 | 保留前 5 条 + 否定/不确定/既往史分句分类 | 2026-12 主任规则（InfectionText）；原版全历史拼接无否定检查，不回退。诊断时间范围仍待临床确认 |
-| 升压药口径 | 保留 VASO_WIDE 字典全等 + 动作序列三态（强心药不算升压药） | 本地确认；原版宽口径子串+不看执行状态不回退。剂量/时长未接入，缺失不按 0 |
+| 升压药口径 | 保留 VASO_WIDE 字典全等 + 动作序列三态；宽字典筛查独立于严格清单（字典内强心药可宽命中，但不算严格升压药），仅噪声排除表 VASO_DICTIONARY_EXCLUDE 除外 | 本地确认；原版宽口径子串+不看执行状态不回退。剂量/时长未接入，缺失不按 0 |
 | 补液量 | **已改三态**（§2）；不采纳原版标称量累计、量缺失按 0 | 医嘱/标称 ≠ 实际执行；缺失 ≠ 0 |
 | B3 选取 | 保留时窗内最新抗菌 vs 最新培养（本地 v3 修订），limitations 旧文案「首剂/首次」为文档不一致 | 代码与知识库已是最新口径；本次未改 B3 逻辑 |
 | 规则版本 | 升版并随响应透传（见 §1） | K1 启用属规则变更，须可追溯 |
 
-## 4. 测试编写与未运行声明
+## 4. 测试编写与实跑结果
 
 新增 `Icu05ProductionWindowFluidTest`（17 项）：K1 窗口定义/入院下限、生产形态达
 `septic_shock`+pool、闭区间边界与窗外忽略、=2.0、开窗三态、缺失/来源失败、疑似不进分母状态、
@@ -95,9 +95,10 @@ Evidence 仍返回 `K1_WINDOW_UNCONFIRMED`（不隐式沿用门控窗口），�
 部分量未知/已知量达标/无记录与量不足区分/重复记录去重/NaN/来源失败。
 看板新增分母非零+疑似排除 1 项。更新知识库与质控报告旧断言 2 处。未删任何原测试。
 
-**本机无 java/mvn，上述测试未运行**，不得视为通过。已做静态核查：引用/类型/字段名逐项对照
-（`Icu05Override` 字段、`applyK1Window` 签名、C3 新字段）、括号配平、git diff 检查。
-待 CI 或 Qin 本地执行 `mvn -f backend/pom.xml -Dfrontend.skip=true test` 复跑确认。
+**已实跑**（2026-12-28）：本地 AI 工作区全量 562 项、0 失败、6 跳过；本机
+（Temurin JDK 17 + Maven，Java 连不上 localhost，排除依赖 localhost 模拟 HTTP 的
+`AiAssistServiceTest`、`LlmClientParseTest`、`BlbcjlClientTest` 三类）运行 510 项、
+0 失败、0 错误、6 跳过，BUILD SUCCESS。被排除三类以本地 AI 全量结果为准。
 
 ## 5. 阻塞/待确认（集中列）
 
@@ -107,4 +108,4 @@ Evidence 仍返回 `K1_WINDOW_UNCONFIRMED`（不隐式沿用门控窗口），�
    本地候选口径已标注，不冒充正式上报率。
 3. 前端 K1 开窗原因码 `K1_WINDOW_OPEN` 尚无中文标签映射（本次只改后端），页面可能显示原因码；
    病程复核草稿中「乳酸取值窗口待确认」硬编码文案未在本次范围，待后续同步。
-4. Java 测试未运行（无 java/mvn），待 CI/本地复跑；真实数据联调未做，分母非零仅为合成 fixture 证明。
+4. Java 测试已实跑（见 §4）；真实数据联调未做，分母非零仅为合成 fixture 证明。

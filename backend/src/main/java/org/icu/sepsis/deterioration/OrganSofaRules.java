@@ -61,10 +61,11 @@ final class OrganSofaRules {
         since = routes.get(i).eventTime;
       }
       s.respRouteSince = since;
+      final Instant routeSince = since;
       long chained = routes.stream().filter(o -> classifyRoute(o.text).equals(s.respRoute)
-          && !o.eventTime.isBefore(since)).count();
+          && !o.eventTime.isBefore(routeSince)).count();
       boolean priorDifferent = routes.stream()
-          .anyMatch(o -> o.eventTime.isBefore(since) && !classifyRoute(o.text).equals(s.respRoute));
+          .anyMatch(o -> o.eventTime.isBefore(routeSince) && !classifyRoute(o.text).equals(s.respRoute));
       // A single route record cannot prove support started <6h ago (Q3 validation:
       // it may be a late charting of long-standing ventilation).
       s.respRouteStartProven = chained >= 2 || priorDifferent;

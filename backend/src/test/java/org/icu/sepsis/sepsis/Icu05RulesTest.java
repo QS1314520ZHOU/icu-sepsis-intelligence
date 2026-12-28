@@ -410,8 +410,15 @@ class Icu05RulesTest {
     assertEquals("a",Icu05Rules.k1(e).get("sourceId"));
   }
   @Test void wideDictionaryAndStrictListAreIndependent() {
+    assertTrue(Icu05Rules.isVasoWide("间羟胺", Set.of("间羟胺")));
+    assertFalse(Icu05Rules.isVasoStrict("间羟胺"));
+    // Wide dictionary screening is independent of the strict list: a
+    // dictionary-listed inodilator hits wide but is not a strict vasopressor.
     assertTrue(Icu05Rules.isVasoWide("左西孟旦", Set.of("左西孟旦")));
     assertFalse(Icu05Rules.isVasoStrict("左西孟旦"));
+    assertFalse(Icu05Rules.isVasopressor("左西孟旦", Set.of("左西孟旦")));
+    // Known dictionary noise stays excluded from the wide list.
+    assertFalse(Icu05Rules.isVasoWide("硝酸甘油", Set.of("硝酸甘油")));
     assertTrue(Icu05Rules.isVasoStrict("多巴酚丁胺"));
     assertFalse(Icu05Rules.isVasoWide("多巴酚丁胺", Set.of()));
     Evidence e = full(); e.failed.add("vasoDictionary");

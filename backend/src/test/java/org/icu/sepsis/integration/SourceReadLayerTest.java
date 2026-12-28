@@ -169,7 +169,9 @@ class SourceReadLayerTest {
               Document q = ((Query) a.getArgument(0)).getQueryObject();
               Object itemCode = q.get("itemCode");
               boolean lactate =
-                  itemCode instanceof Document && ((Document) itemCode).containsKey("$regex");
+                  itemCode instanceof java.util.regex.Pattern
+                      || (itemCode instanceof Document
+                          && ((Document) itemCode).containsKey("$regex"));
               if (!lactate) throw new IllegalStateException("synthetic lab failure");
               return List.of();
             });
