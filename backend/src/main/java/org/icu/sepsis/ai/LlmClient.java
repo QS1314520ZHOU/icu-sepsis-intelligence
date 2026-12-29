@@ -59,7 +59,7 @@ public class LlmClient {
   @javax.annotation.PostConstruct
   void logConfig() {
     log.info("AI config v17: enabled={} base={} chat={} embeddings={} fast={} reasoning={} embedding={} thinking(fast={}, reasoning={}) key={}",
-        p.enabled, p.baseUrl, p.chatPath, p.embeddingsPath, p.fastModel, p.reasoningModel, p.embeddingModel,
+        p.enabled, p.baseUrl.isEmpty() ? "未配置" : "已配置", p.chatPath, p.embeddingsPath, p.fastModel, p.reasoningModel, p.embeddingModel,
         thinkingFor("fast"), thinkingFor("reasoning"), p.apiKey.isEmpty() ? "未配置" : "已配置");
   }
 
