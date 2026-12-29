@@ -178,4 +178,22 @@ class Icu05BoardServiceTest {
         List.of(new Icu05BoardService.Case(p1, confirmed), new Icu05BoardService.Case(p2, suspected)), NOW);
     assertEquals(1, board2.get("denominator"), "suspected-only case must not enter the denominator");
   }
+
+  /** 异常输入防御：接口层 @Min(1)@Max(31) 之外，服务层再钳制，越界不放大查询窗。 */
+  @Test void boardDaysClampedToOneToThirtyOne() {
+    org.springframework.data.mongodb.core.MongoTemplate db =
+        org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class);
+    org.mockito.Mockito.when(db.find(
+            org.mockito.ArgumentMatchers.any(org.springframework.data.mongodb.core.query.Query.class),
+            org.mockito.ArgumentMatchers.eq(Patient.class)))
+        .thenReturn(List.of());
+    org.icu.sepsis.application.Store store =
+        new org.icu.sepsis.application.Store(db, "ICU", new com.fasterxml.jackson.databind.ObjectMapper());
+    Icu05BoardService svc = new Icu05BoardService(store, null, Clock.fixed(NOW, ZoneOffset.UTC));
+    assertEquals(1, svc.board(0).get("days"));
+    assertEquals(1, svc.board(-5).get("days"));
+    assertEquals(7, svc.board(7).get("days"));
+    assertEquals(31, svc.board(999).get("days"));
+    assertEquals(0, svc.board(999).get("screened"));
+  }
 }
