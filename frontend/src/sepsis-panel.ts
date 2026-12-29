@@ -1,6 +1,6 @@
 import {DataQualityPanel} from './data-quality-panel';
 import {RenalMedicationPanel} from './renal-medication-panel';
-import {DeteriorationPanel} from './deterioration-panel';
+import {DeteriorationPanel, OrganSummary} from './deterioration-panel';
 import {AiDecisionPanel,invalidateDecisionCache} from './ai-decision-panel';
 import {ClinicalPathway} from './clinical-pathway-panel';
 import type {ClinicalStep} from './clinical-pathway';
@@ -58,12 +58,11 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
 @Component({
   selector: 'sepsis-panel', standalone: true, imports: [DataQualityPanel,RenalMedicationPanel,DeteriorationPanel,AiDecisionPanel,ClinicalPathway,MewsPanel,UnverifiedReports,CommonModule, FormsModule, ClinicalTrends, UiIcon, Icu05Card, AiAssistCard],
   template: `<section class="clinical-review sx-overview" aria-label="患者脓毒症概览" [attr.aria-busy]="loading" [class.nurse-first]="nurseFirst">
-    @if(data?.available){@defer(on immediate){<deterioration-panel [patientId]="patientId" [encounterId]="encounterId" [gender]="gender" [asOf]="data!.asOf" (evidenceReviewed)="onEvidenceReviewed()"/>}}
-    <div class="sx-workbench-bar" aria-label="工作台导航">
+    <div class="sx-workbench-bar" aria-label="工作台导航" *ngIf="!overviewOnly">
       <div class="sx-workbench-title"><ui-icon name="activity"/><strong>脓毒症工作台</strong><span>患者评估与处置</span></div>
       <nav aria-label="概览快捷入口"><button type="button" (click)="overviewOnly ? openBundle.emit() : navigateStep('bundle')"><ui-icon name="clipboard"/>Bundle 记录</button><button type="button" (click)="openTrends.emit()"><ui-icon name="chart"/>趋势查看</button><button type="button" class="sx-ai-entry" *ngIf="canAssist" (click)="overviewOnly ? openAssistant.emit() : openAi()"><ui-icon name="file"/>AI 辅助</button></nav>
     </div>
-    <header class="sx-head" [attr.data-level]="warningTone">
+    <header class="sx-head" [attr.data-level]="warningTone" *ngIf="!overviewOnly">
       <div class="sx-head-main">
         <span class="sx-level-mark" aria-hidden="true"></span>
         <div><small class="sx-conclusion-label">脓毒性休克预警</small><h1>{{ assessmentConclusion }}</h1>
@@ -94,11 +93,40 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
       <p class="review-inline-error" *ngIf="judgeError" role="alert">{{ judgeError }}</p>
       <small class="sx-judge-hint" *ngIf="judge === 'reject'">排除后同类预警 6 小时内不再提示</small>
     </form>
+
+    <section class="ov4-concl" *ngIf="overviewOnly && data?.available" [attr.data-state]="conclusionState" aria-label="结论与判断依据">
+      <div class="ov4-big">{{ assessmentConclusion }}</div>
+      <p class="ov4-oneline">{{ headline }}<ng-container *ngIf="headDetail"> · {{ headDetail }}</ng-container></p>
+      <div class="review-table-wrap"><table class="ov4-ev"><thead><tr><th>判定项</th><th>实测值</th><th class="ov4-std">标准</th><th>判定</th><th>数据时间</th></tr></thead>
+      <tbody><tr *ngFor="let r of evidenceRows" [class.dim]="r.judge==='no'" [class.unkrow]="r.judge==='unk'">
+        <td class="ov4-item">{{ r.item }}</td><td class="ov4-val">{{ r.value }}</td><td class="ov4-std">{{ r.standard }}</td>
+        <td class="ov4-judge" [attr.data-j]="r.judge">{{ r.judge==='yes'?'✓ 满足':r.judge==='no'?'✕ 不满足':'? 资料不足' }}</td>
+        <td class="ov4-tm">{{ r.time ? (r.time | date:'MM-dd HH:mm') : '—' }}</td></tr></tbody></table></div>
+      <div class="ov4-shock">
+        <div class="ov4-sc" *ngFor="let c of shockCards" [attr.data-j]="c.judge"><span class="ov4-mark">{{ c.judge==='yes'?'✓':c.judge==='no'?'✕':'?' }}</span>
+        <span><b>休克标准：{{ c.label }}</b><br><span class="ov4-muted">{{ c.detail }}</span></span></div>
+      </div>
+    </section>
+    <section class="ov4-next" *ngIf="overviewOnly && data?.available" aria-label="下一步">
+      <ng-container *ngIf="!nurseFirst">
+        <button type="button" class="primary" *ngIf="pendingAlert && canJudge" (click)="openJudge('confirm')">确认预警</button>
+        <button type="button" *ngIf="pendingAlert && canJudge" (click)="openJudge('reject')">排除预警</button>
+        <button type="button" class="primary" *ngIf="!pendingAlert" (click)="openAlerts.emit()">查看预警{{ alertTotal ? '（'+alertTotal+'）' : '' }}</button>
+        <div class="ov4-task" *ngIf="bundleTodo as b"><b>待复核</b><span>Bundle：{{ b.name }} {{ b.state==='fail'?'未完成':'待完成' }}</span><button type="button" (click)="openBundle.emit()">去复核 →</button></div>
+        <button type="button" (click)="openEvidence.emit()">调阅病程</button>
+      </ng-container>
+      <ng-container *ngIf="nurseFirst">
+        <button type="button" class="primary" (click)="openTasks.emit()">查看待执行任务{{ taskTotal ? '（'+taskTotal+'）' : '' }}</button>
+        <div class="ov4-task" *ngIf="data!.missingFeatures.length"><b>待录入</b><span>{{ data!.missingFeatures.join('、') }}</span></div>
+        <div class="ov4-task" *ngIf="bundleTodo as b"><b>待执行</b><span>Bundle：{{ b.name }}</span><button type="button" (click)="openBundle.emit()">查看 →</button></div>
+        <button type="button" (click)="openTrends.emit()">查看趋势</button>
+      </ng-container>
+    </section>
     <div class="review-state" role="alert" *ngIf="error || (data && !data.available)"><ui-icon name="info"/><strong>数据暂不可用</strong><span>{{ error || data?.message || '请刷新重试' }}</span></div>
     <div class="review-loading" *ngIf="loading && !data" role="status"><span class="spinner"></span>正在读取当前患者…</div>
     <p class="review-inline-error" role="alert" *ngIf="observationsError"><ui-icon name="info"/>{{ observationsError }} <button (click)="load()">重试</button></p>
 
-    @if(data?.available){@defer(on immediate){<clinical-pathway [review]="data" [bundle]="icu05" [pending]="alertTotal" (navigate)="overviewOnly && $event==='bundle' ? openBundle.emit() : navigateStep($event)"/>}}
+    @if(data?.available && !overviewOnly){@defer(on immediate){<clinical-pathway [review]="data" [bundle]="icu05" [pending]="alertTotal" (navigate)="overviewOnly && $event==='bundle' ? openBundle.emit() : navigateStep($event)"/>}}
     @if(data?.available){@defer(on immediate){<data-quality-panel [patientId]="patientId" [encounterId]="encounterId" [asOf]="data!.asOf"/>}}
     @if(data?.available && api.has('DOCTOR') && !nurseFirst){@defer(on immediate){<renal-medication-panel [patientId]="patientId" [encounterId]="encounterId" [asOf]="data!.asOf"/>}}
     @if(data?.available && api.has('DOCTOR') && !nurseFirst){<details class="feature-card"><summary><strong>AI 判定辅助</strong></summary>@defer(on immediate){<ai-decision-panel [patientId]="patientId" [encounterId]="encounterId" [review]="data" [evidenceRevision]="evidenceRevision"/>}</details>}
@@ -116,7 +144,27 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
       <button class="primary" (click)="openTrends.emit()">查看历史记录</button><button (click)="openEvidence.emit()">记录单</button>
     </div>
 
-    @if (data?.available && data?.earlyWarning) { @defer (on immediate) { <mews-panel [data]="data!.earlyWarning!" [qsofa]="data!.qsofa"/> } }
+    @if (data?.available && data?.earlyWarning && !overviewOnly) { @defer (on immediate) { <mews-panel [data]="data!.earlyWarning!" [qsofa]="data!.qsofa"/> } }
+    @if(data?.available){@defer(on immediate){<deterioration-panel [patientId]="patientId" [encounterId]="encounterId" [gender]="gender" [asOf]="data!.asOf" (evidenceReviewed)="onEvidenceReviewed()" (organSummary)="organSummary=$event"/>}}
+    <section class="ov4-bundle" *ngIf="overviewOnly && data?.available" aria-label="Bundle 进度">
+      <h2>Bundle 进度<ng-container *ngIf="icu05?.t0"> · T0 {{ icu05!.t0 | date:'HH:mm' }}</ng-container></h2>
+      <div class="bundle-axis" *ngIf="bundleActions.length">
+        <button type="button" class="bundle-node" *ngFor="let a of bundleActions" [attr.data-state]="a.state" (click)="openBundle.emit()" [title]="a.detail">
+          <i>{{ a.state === 'done' ? '✓' : a.state === 'fail' ? '×' : '○' }}</i><b>{{ a.name }}</b>
+          <span>{{ a.rel || (a.time ? (a.time | date:'HH:mm') : a.deadline ? '截止 ' + (a.deadline | date:'HH:mm') : a.window) }}</span>
+        </button>
+      </div>
+      <p *ngIf="!bundleActions.length">{{ icu05?.available ? '暂无措施记录' : '来源状态待核对' }}</p>
+      <button type="button" (click)="openBundle.emit()">去 Bundle 复核 →</button>
+    </section>
+    <details class="review-card sx-fold" *ngIf="overviewOnly && data?.available" [open]="showTrends" (toggle)="onTrendsToggle($any($event.target).open)">
+      <summary><ui-icon name="chart"/>组合趋势（体征 / 检验 / SOFA 变化）</summary>
+      @if(showTrends){@defer(on immediate){<clinical-trends [items]="observations" [asOf]="asOf" [embedded]="true" [availableHours]="24" [compact]="true" [busy]="loading" (openRecords)="openEvidence.emit()" (openHistory)="openTrends.emit()"/>}}
+    </details>
+    <details class="review-card sx-fold" *ngIf="overviewOnly && data?.available"><summary>病程与依据（培养 / 用药时间线）</summary>
+      <p class="ov4-muted">结论依据已在首屏，此处为过程记录。</p><button type="button" (click)="openEvidence.emit()">调阅病程与依据 →</button></details>
+    <details class="review-card sx-fold" *ngIf="overviewOnly && data?.available && canAssist"><summary>AI 辅助（病情摘要 / 交班草稿，须人工确认）</summary>
+      <button type="button" (click)="openAssistant.emit()">打开 AI 辅助 →</button></details>
     <p class="review-inline-error" role="status" *ngIf="icu05Issue">{{ icu05Issue }}；下方仅列当前可核对信息，不表示院内没有执行记录。</p>
     <div class="sx-grid" [class.sx-grid-single]="nurseFirst" *ngIf="data?.available && (!overviewOnly || organExpanded)">
       @if(icu05?.available && !overviewOnly){@defer(on immediate){<icu05-card [data]="icu05!"/>}}
@@ -216,14 +264,6 @@ const units: Record<string, string> = { MAP: 'mmHg', SBP: 'mmHg', LACTATE: 'mmol
       <summary><ui-icon name="chart"/>生命体征趋势</summary>
       @if(showTrends){@defer(on immediate){<clinical-trends [items]="observations" [asOf]="asOf" [embedded]="true" [availableHours]="24" [compact]="true" [busy]="loading" (openRecords)="openEvidence.emit()" (openHistory)="openTrends.emit()"/>}}
     </details>
-    <section class="overview-review" *ngIf="overviewOnly && data?.available"><h2>临床核对</h2><div class="overview-review-grid"><section><h3>感染与处置</h3><p>{{infectionHit ? '存在感染相关描述，需结合病程核对' : '尚未取得充分感染证据'}}</p><button (click)="openEvidence.emit()">调阅病程</button><div class="overview-bundle-link"><strong>Bundle 进度</strong>
-<div class="bundle-axis" *ngIf="bundleActions.length">
-<button type="button" class="bundle-node" *ngFor="let a of bundleActions" [attr.data-state]="a.state" (click)="openBundle.emit()" [title]="a.detail">
-<i>{{ a.state === 'done' ? '✓' : a.state === 'fail' ? '×' : '○' }}</i><b>{{ a.name }}</b><span>{{ a.time ? (a.time | date:'HH:mm') : a.deadline ? '截止 ' + (a.deadline | date:'HH:mm') : a.window }}</span>
-</button></div>
-<p *ngIf="!bundleActions.length">{{ icu05?.available ? '暂无措施记录' : '来源状态待核对' }}</p>
-</div><button class="text-button" (click)="openTrends.emit()">查看体征、用药与检验时间线 →</button></section><section><h3>器官异常与缺项</h3><div class="overview-review-row" *ngFor="let organ of activeOrgans"><span>{{organ.system}} · {{organ.item}}</span><strong [attr.data-level]="organ.level">{{organ.value}}</strong><button *ngIf="organ.evidence" (click)="selected=organ.evidence">查看记录</button></div><p *ngIf="!activeOrgans.length">当前有效记录未触发器官异常提示；缺项仍需核对。</p><details class="overview-missing"><summary>查看完整分项与缺失信息</summary><div class="overview-review-row" *ngFor="let organ of organs"><span>{{organ.system}} · {{organ.item}}</span><strong>{{organ.value}}</strong><small>{{organ.note}}</small></div></details><button *ngIf="!nurseFirst" class="text-button" (click)="organExpanded=!organExpanded">{{organExpanded ? '收起' : '打开'}}SOFA评分与分项复核</button></section></div></section>
-
     <details class="sx-limits" *ngIf="limits.length && !nurseFirst" aria-label="数据限制"><summary><ui-icon name="info"/>数据限制 {{ limits.length }} 项</summary><ul><li *ngFor="let l of limits">{{ l }}</li></ul>
       <details class="review-card" *ngIf="data?.contextEvidence?.length" (toggle)="reportsOpen=$any($event.target).open"><summary>待核对报告 · {{data!.contextEvidence!.length}} 条来源</summary>@if(reportsOpen){ @defer(on immediate){<unverified-reports [rows]="data!.contextEvidence!" [truncated]="data!.contextEvidenceTruncated || false" (openSource)="selected=$event"/>} }</details>
     </details>
@@ -276,6 +316,71 @@ export class SepsisPanel implements OnChanges, OnDestroy {
     target.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
   }
   navigateStep(step:ClinicalStep){if(step==='review'){if(this.alertTotal)this.openAlerts.emit();else this.openEvidence.emit();return;}if(step==='evidence'){const target=this.element.nativeElement.querySelector('.sx-organ');if(target){target.scrollIntoView({block:'start',behavior:'auto'});return;}this.openEvidence.emit();return;}const target=this.element.nativeElement.querySelector(step==='screening'?'mews-panel':'icu05-card');if(target){if(step==='screening'){const details=target.querySelector('details');if(details)details.open=true;}target.scrollIntoView({block:'start',behavior:'auto'});}else this.openEvidence.emit();}
+
+  /** v4 概览：多器官后端汇总（deterioration-panel 回传），依据表 SOFA 行的数据源。 */
+  organSummary: OrganSummary | null = null;
+  /** 四态映射（现有枚举，不新造判定）：休克预警→shock，感染/MEWS/异常→sepsis，
+   *  资料不足→unknown，其余未触发→ok。与 assessmentConclusion 同源。 */
+  get conclusionState(): 'shock' | 'sepsis' | 'ok' | 'unknown' {
+    if (this.currentShockWarning) return 'shock';
+    if (this.infectionWarning || this.data?.earlyWarning?.triggered || this.data?.findings.length) return 'sepsis';
+    if (!this.data?.available || !this.data.currentWarnings || this.data.earlyWarning?.status === 'unknown' || this.data.missingFeatures.length) return 'unknown';
+    return 'ok';
+  }
+  private tileOf(code: string) { return this.tiles.find(t => t.code === code || t.code.startsWith(code + '_')); }
+  /** 依据表：数值全部来自现有评估数据，缺失显资料不足。判定 yes=满足/no=不满足/unk=资料不足。 */
+  get evidenceRows(): { item: string; value: string; standard: string; judge: 'yes' | 'no' | 'unk'; time: string | null }[] {
+    const d = this.data; if (!d?.available) return [];
+    const rows: { item: string; value: string; standard: string; judge: 'yes' | 'no' | 'unk'; time: string | null }[] = [];
+    rows.push({ item: '感染证据', value: this.infectionHit ? '诊断含感染相关描述' : (d.infectionClue || '未取得感染证据'),
+      standard: '疑似或确诊感染', judge: this.infectionHit ? 'yes' : d.infectionClue ? 'no' : 'unk', time: null });
+    const sofa = this.organSummary?.sofa;
+    if (sofa) rows.push({ item: 'SOFA 总分',
+      value: sofa.complete ? sofa.total + ' 分' : '已计分 ' + sofa.scoredOrgans + '/6，总分不完整',
+      standard: 'ΔSOFA ≥2（基线假定 0）',
+      judge: sofa.complete ? ((sofa.total ?? 0) >= 2 ? 'yes' : 'no') : 'unk', time: d.asOf });
+    else if (this.sofaClassic) rows.push({ item: 'SOFA 总分（试算）',
+      value: this.sofaClassic.total !== null ? this.sofaClassic.total + ' 分' : '部分 ' + this.sofaClassic.scored + '/6',
+      standard: 'ΔSOFA ≥2（基线假定 0）',
+      judge: this.sofaClassic.total !== null ? (this.sofaClassic.total >= 2 ? 'yes' : 'no') : 'unk', time: d.asOf });
+    else rows.push({ item: 'SOFA 总分', value: '读取中', standard: 'ΔSOFA ≥2（基线假定 0）', judge: 'unk', time: null });
+    for (const o of this.organSummary?.organs || []) {
+      const latest = o.latestEvidence?.[0];
+      const parts = [o.sofaScore !== null && o.sofaScore !== undefined ? o.sofaScore + ' 分' : '未计分'];
+      if (o.supportLabel) parts.push(o.supportLabel);
+      else if (latest) parts.push(this.featureName(latest.code || '') + ' ' + latest.value + (latest.unit ? ' ' + latest.unit : ''));
+      rows.push({ item: o.label, value: parts.join(' · '), standard: 'SOFA 0–4 分',
+        judge: o.status === 'review_required' ? 'yes' : o.status === 'no_observed_trigger' ? 'no' : 'unk',
+        time: latest?.time || null });
+    }
+    const lac = this.tileOf('LACTATE');
+    rows.push({ item: '乳酸', value: lac?.value != null ? lac.value + ' mmol/L' : '无记录', standard: '>2 mmol/L',
+      judge: lac?.value == null ? 'unk' : lac.value > 2 ? 'yes' : 'no', time: lac?.time || null });
+    const map = this.tileOf('MAP');
+    rows.push({ item: 'MAP', value: map?.value != null ? map.value + ' mmHg' + (d.vasopressorActive ? '（升压药维持中）' : d.vasopressorActive === false ? '（未用升压药）' : '') : '无记录',
+      standard: '升压药维持 ≥65',
+      judge: d.vasopressorActive === null || map?.value == null ? 'unk' : d.vasopressorActive ? 'yes' : 'no', time: map?.time || null });
+    rows.push({ item: 'qSOFA', value: d.qsofa !== null ? d.qsofa + ' 分' : '无法计算', standard: '≥2 分提示高风险',
+      judge: d.qsofa === null ? 'unk' : d.qsofa >= 2 ? 'yes' : 'no', time: d.asOf });
+    const ew = d.earlyWarning;
+    if (ew) { const ch = ew.channels[0];
+      rows.push({ item: 'MEWS', value: ch?.total != null ? ch.total + ' 分' : '待补全', standard: '≥' + ew.reviewThreshold + ' 分床旁复评',
+        judge: ew.triggered === null ? 'unk' : ew.triggered ? 'yes' : 'no', time: ew.asOf }); }
+    return rows;
+  }
+  get shockCards(): { label: string; detail: string; judge: 'yes' | 'no' | 'unk' }[] {
+    const d = this.data; const map = this.tileOf('MAP'); const lac = this.tileOf('LACTATE');
+    return [
+      { label: '升压药维持 MAP ≥65',
+        detail: d?.vasopressorActive ? '升压药输注中' + (map?.value != null ? '，MAP ' + map.value : '')
+          : d?.vasopressorActive === false ? '未用升压药' : '用药状态未知',
+        judge: d?.vasopressorActive === null || d?.vasopressorActive === undefined ? 'unk' : d.vasopressorActive ? 'yes' : 'no' },
+      { label: '乳酸 >2 mmol/L',
+        detail: lac?.value != null ? lac.value + ' mmol/L' : '无记录',
+        judge: lac?.value == null ? 'unk' : lac.value > 2 ? 'yes' : 'no' },
+    ];
+  }
+  get bundleTodo() { return this.bundleActions.find(a => a.state === 'fail') || this.bundleActions.find(a => a.state === 'todo') || null; }
   get currentShockWarning(){return this.data?.currentWarnings?.find(w=>w.kind==='suspected_shock');}
   get infectionWarning(){return this.data?.currentWarnings?.find(w=>w.kind==='infection_abnormal');}
   get warningTone():'critical'|'abnormal'|'unknown' {
