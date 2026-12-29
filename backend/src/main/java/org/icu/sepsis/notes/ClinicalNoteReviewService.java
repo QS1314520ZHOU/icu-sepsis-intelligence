@@ -52,10 +52,10 @@ public class ClinicalNoteReviewService {
     if(flags.isEmpty())flags.add("未检出有限文字信号；不代表肯定、当前、独立或医学正确");return flags;
   }
   static void flag(List<String> out,String text,String regex,String label){if(Pattern.compile(regex,Pattern.CASE_INSENSITIVE).matcher(text).find())out.add(label);}
-  static String render(Instant asOf,List<Map<String,Object>> items){StringBuilder text=new StringBuilder("本地病程复核草稿（未调用 AI）\n复核时点：").append(asOf).append("\n仅整理医生所选片段，须复核；不能诊断、排除感染或替代正式病历。\n");
+  static String render(Instant asOf,List<Map<String,Object>> items){StringBuilder text=new StringBuilder("本地病程复核草稿（未调用 AI）\n复核时点：").append(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.of("Asia/Shanghai")).format(asOf)).append("\n仅整理医生所选片段，须复核；不能诊断、排除感染或替代正式病历。\n");
     for(String category:CATEGORIES){text.append("\n").append(LABELS.get(category)).append("\n");boolean any=false;
       for(var item:items)if(category.equals(item.get("category"))){any=true;text.append("[").append(item.get("ref")).append("] ").append(item.get("documentType")).append("；来源可用时间上界 ").append(item.get("availableAt")).append("；本地取得上界 ").append(item.get("syncedAt")).append("\n原文片段：").append(item.get("excerpt")).append("\n文字信号：").append(String.join("；",(List<String>)item.get("signals"))).append("\n");}
       if(!any)text.append("未选择该类片段，不能视为无此类证据。\n");}
-    text.append("\n数据覆盖与规则边界\n仅本地所选病程；来源历史完整性、器官基线及近期结构化数据未确认。\nK1：无法判定；乳酸取值窗口待确认。ICU-05 历史结果须单独查看，不改变 T0、分子、分母或规则。\n片段可能包含身份信息，仅供当前授权范围内核对；不自动写入正式病历。\n");return text.toString();
+    text.append("\n数据覆盖与规则边界\n仅本地所选病程；来源历史完整性、器官基线及近期结构化数据未确认。\nK1 与 ICU-05 结果须单独查看 Bundle 判定，本草稿不作判定，不改变 T0、分子、分母或规则。\n片段可能包含身份信息，仅供当前授权范围内核对；不自动写入正式病历。\n");return text.toString();
   }
 }

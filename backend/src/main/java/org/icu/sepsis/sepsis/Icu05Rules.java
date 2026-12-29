@@ -887,15 +887,6 @@ public final class Icu05Rules {
     return best;
   }
 
-  /** Initial lactate: last value at or before T0+1h (from T0-2h); else first in [T0, T0+6h]. */
-  static Point initialLactate(List<Point> lactate, Instant t0, Instant asOf) {
-    Instant cap = min(t0.plus(Duration.ofHours(1)), asOf);
-    List<Point> early = within(validLactate(lactate), t0.minus(Duration.ofHours(2)), cap);
-    if (!early.isEmpty()) return early.get(early.size() - 1);
-    List<Point> later = within(validLactate(lactate), t0, min(t0.plus(GATE_AFTER), asOf));
-    return later.isEmpty() ? null : later.get(0);
-  }
-
   static List<Map<String, Object>> lactateSeries(List<Point> lactate, Instant t0, Instant asOf) {
     List<Map<String, Object>> out = new ArrayList<>();
     for (Point p : within(validLactate(lactate), t0.minus(Duration.ofHours(2)), min(t0.plus(GATE_AFTER), asOf))) {
@@ -923,7 +914,7 @@ public final class Icu05Rules {
     l.add("血培养取医嘱" + ("orderTime".equals(e.cultureTimeField) ? "开立时间" : "审核时间") + "，不等于实际采血时间。");
     l.add("补液量取护理出入量逐时静脉入量累计（含泵入药物液体），按整点小时标签归属判定窗（标签在 T0 之后、窗口终点及以内计入，属近似口径）；执行单只有整袋标称量且与入量记录无共同键，标称量不计入、两边不叠加，执行单仅作明细与 1h 是否开始的证据。输血、胃肠入量不计入补液，仅单列参考。目标量有可用体重（患者档案体重，20–250 kg）时按 30 ml/kg，无体重按 1500 ml 并标注。入量记录异常（负值或异常大值）不计入并标注；量不完整时 3h/6h 判定保持无法判定、不按 0 计；真无入量与执行记录才判未见补液。静脉入量的上游生成口径（是否含冲洗液、泵入覆盖范围）待现场确认。");
     l.add("补液默认完成：时窗内最新有效乳酸 <2 mmol/L 且 MAP >65 mmHg 时，补液项直接计为完成，不要求输注记录；任一数值缺失、乳酸单位未确认、最新时点同刻冲突、或乳酸/血压来源读取失败与截断时，仍按实际输注记录判定。执行用药来源读取失败不影响该默认完成（依据生命体征），该情况下抗菌药等其他项仍显示无法判定，窗口不会因此判为达标。");
-    l.add("先培养后抗菌：比较首剂抗菌药与首次血培养，均自门控起点（T0 前 24h，不早于入院）起查找；多巴酚丁胺、米力农等强心药不计为升压药。");
+    l.add("先培养后抗菌：每个时窗内取最新抗菌药执行与最新血培养比较，所选抗菌药严格晚于所选血培养才满足；多巴酚丁胺、米力农等强心药不计为升压药。");
     l.add("自动判定与人工覆盖分别保留；感染部位确认未接入；质控候选结果不是临床诊断。");
     if (!e.truncatedSources.isEmpty()) l.add("来源读取达到上限并已截断：" + String.join("、",new TreeSet<>(e.truncatedSources)) + "；相关自动判定保持无法判定。");
     if (!e.failed.isEmpty()) l.add("读取失败或不完整的来源：" + String.join("、", new TreeSet<>(e.failed.stream().map(Icu05Rules::failedName).collect(java.util.stream.Collectors.toList()))) + "；相关项显示为“—”，不按未完成处理。");

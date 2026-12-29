@@ -192,18 +192,18 @@ export class Icu05Card implements OnChanges, OnDestroy {
     }
     this.applicable = d.applicable === true || d.status === 'septic_shock' || d.status === 'suspected_review';
     this.statusTone = d.status === 'septic_shock' ? 'critical' : d.status === 'suspected_review' ? 'abnormal' : 'none';
-    this.gateTip = d.gate?.reason ? icu05Reason[d.gate.reason] || d.gate.reason : '';
+    this.gateTip = d.gate?.reason ? icu05Reason[d.gate.reason] || '无法判定' : '';
     this.rows = ROWS.map(r => ({ code: r.code, name: r.name, cells: d.windows.map(w => this.cell(w, r.code)) }))
       .filter(r => r.cells.some(c => c));
     this.actions = bedsideActions(d); this.next = nextDue(d); this.chips = windowChips(d); this.elapsed = elapsedSinceT0(d);
-    this.failWhy = [...new Set(d.windows.filter(w => w.state === 'not_met').flatMap(w => w.reasons).filter(r => r !== 'MAP_NOT_MET').map(r => icu05Reason[r] || r))].join('、');
+    this.failWhy = [...new Set(d.windows.filter(w => w.state === 'not_met').flatMap(w => w.reasons).filter(r => r !== 'MAP_NOT_MET').map(r => icu05Reason[r] || '无法判定'))].join('、');
   }
   private cell(w: Icu05Window, code: string): Cell | null {
     const i = w.items.find(x => x.code === code);
     if (!i) return null;
     const trigger = TRIGGERS.has(code);
     const at = i.time ? new Date(i.time).toTimeString().slice(0, 5) : '';
-    const tip = [i.label, i.detail, at ? '时间 ' + at : '', i.reason ? icu05Reason[i.reason] || i.reason : ''].filter(Boolean).join(' · ');
+    const tip = [i.label, i.detail, at ? '时间 ' + at : '', i.reason ? icu05Reason[i.reason] || '无法判定' : ''].filter(Boolean).join(' · ');
     // 补液：格内写累计/目标量（结构化字段），来源与口径在 detail/tip；仅未达标打红 ×
     if (code === 'C3') {
       const vol = fluidMark(i, w.hours);
@@ -224,10 +224,10 @@ export class Icu05Card implements OnChanges, OnDestroy {
     if (w.state === 'in_progress') { const m = Math.max(0, Math.round((Date.parse(w.deadline) - Date.parse(this.data.asOf)) / 60000)); return '剩 ' + (m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 ? m % 60 + 'm' : '') : m + 'm'); }
     return '无法判定';
   }
-  windowTip(w: Icu05Window) { return w.reasons.filter(r => r !== 'MAP_NOT_MET').map(r => icu05Reason[r] || r).join('、'); }
-  reasonText(reason: string) { return icu05Reason[reason] || reason; }
+  windowTip(w: Icu05Window) { return w.reasons.filter(r => r !== 'MAP_NOT_MET').map(r => icu05Reason[r] || '无法判定').join('、'); }
+  reasonText(reason: string) { return icu05Reason[reason] || '无法判定'; }
   tip(i: Icu05Item) {
-    return [i.label, i.threshold ? '阈值 ' + i.threshold : '', i.detail, i.reason ? icu05Reason[i.reason] || i.reason : '']
+    return [i.label, i.threshold ? '阈值 ' + i.threshold : '', i.detail, i.reason ? icu05Reason[i.reason] || '无法判定' : '']
       .filter(Boolean)
       .join(' · ');
   }

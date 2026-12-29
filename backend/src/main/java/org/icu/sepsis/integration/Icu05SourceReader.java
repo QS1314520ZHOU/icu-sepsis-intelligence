@@ -314,15 +314,15 @@ public class Icu05SourceReader {
               "param_YaoYeti_in_hour", "param_YaoShuXue_in_hour", "param_YaoStomach_in_hour")))
           .append("valid", true)
           .append("time", new Document("$gt", afterT0).append("$lte", to));
-      Set<String> seen = new HashSet<>();
       for (Document d : bounded(smartcare.getCollection("bedside").find(q)
           .projection(new Document("code", 1).append("time", 1).append("fVal", 1)
               .append("strVal", 1).append("valid", 1))
           .sort(new Document("time", 1)), 1000, e, "fluidIntake")) {
         FluidIntake in = parseFluidIntake(d);
         if (in == null) continue;
-        // (pid, code, time) is the bucket identity; duplicates count once.
-        if (!seen.add(in.kind + "|" + in.time)) continue;
+        // Duplicates are kept: the rules layer deduplicates identical (kind, time)
+        // buckets and treats conflicting values as incomplete. Deduping here would
+        // silently pick whichever duplicate the source returned first.
         e.fluidIntake.add(in);
       }
       // Read succeeded (truncation, if any, is already in e.failed): zero buckets

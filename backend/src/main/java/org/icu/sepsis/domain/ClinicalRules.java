@@ -92,8 +92,9 @@ public class ClinicalRules {
             && o.value >= 30
             && o.value <= 45;
       case "SPO2":
+        // Below 10% is a sensor artifact, aligned with PhysiologicRanges.
         return ("%".equals(o.unit) || o.unit == null || o.unit.isBlank())
-            && o.value >= 0
+            && o.value >= 10
             && o.value <= 100;
       case "MAP":
       case "SBP":

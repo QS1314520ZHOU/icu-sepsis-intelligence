@@ -139,9 +139,9 @@ public class SepsisAssessmentService {
     Observation lac=latest.get("LACTATE");
     out.put("checklist",List.of(
       BundleModels.item("LACTATE","乳酸结果",lac==null?"unknown":"recorded",lac==null?"未取得新鲜有效结果":"已有结果不等于复苏目标达成",lac==null?null:lac.eventTime),
-      BundleModels.item("BLOOD_CULTURE","血培养采样","unknown","尚无经过映射核验的实际采样证据；医嘱不代表已采样",null),
-      BundleModels.item("ANTIBIOTIC","抗菌药实际执行","unknown","待接入实际给药事件；医嘱和关键词命中不代表已给药",null),
-      BundleModels.item("FLUID","液体量与适用性","unknown","需体重、实际输注量及个体化适用性，暂不自动判定达标",null),
+      BundleModels.item("BLOOD_CULTURE","血培养采样","unknown","本面板不判定采样时序；血培养医嘱时间见 ICU-05 Bundle，医嘱不代表已采样",null),
+      BundleModels.item("ANTIBIOTIC","抗菌药实际执行","unknown","本面板不判定给药时序；抗菌药执行记录见 ICU-05 Bundle",null),
+      BundleModels.item("FLUID","液体量与适用性","unknown","本面板不判定补液量；护理静脉入量累计与目标见 ICU-05 Bundle，适用性需个体化评估",null),
       BundleModels.item("REASSESS","容量 / 灌注再评估","unknown","需明确的再评估记录，不自动标为完成",null)));
     out.put("taskNote","本页为只读证据核对，未建立院内批准的 T0 与治疗时限，不自动生成治疗任务。");
     out.put("model",Map.of("configured",false,"label","未配置预测模型","message","不生成风险分或风险百分比"));

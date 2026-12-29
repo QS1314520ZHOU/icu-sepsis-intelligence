@@ -51,7 +51,8 @@ public final class Domain {
         conflictingEvidence = new ArrayList<>();
     public List<Observation> evidence = new ArrayList<>();
     public List<Prediction> predictions = new ArrayList<>();
-    public String sofaStatus = "not_implemented",
+    // SOFA is scored in the organ panel (organ-sofa-classic-v1), not in this screening assessment.
+    public String sofaStatus = "in_organ_panel",
         volumeAdequacy = "unknown",
         otherCausesExcluded = "unknown";
   }

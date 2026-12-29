@@ -146,6 +146,22 @@ class AuditFixesTest {
       assertThrows(
           UnsupportedOperationException.class,
           () -> template.getDb().runCommand(new Document("dropDatabase", 1)));
+      // Callback/factory access and $out/$merge aggregation are write bypasses.
+      assertThrows(UnsupportedOperationException.class, () -> template.execute(db -> null));
+      assertThrows(
+          UnsupportedOperationException.class,
+          () -> template.execute("patient", c -> null));
+      assertThrows(UnsupportedOperationException.class, template::getMongoDatabaseFactory);
+      assertThrows(
+          UnsupportedOperationException.class,
+          () -> template.getCollection("patient")
+              .aggregate(List.of(new Document("$out", "evil"))));
+      assertThrows(
+          UnsupportedOperationException.class,
+          () -> template.aggregate(
+              org.springframework.data.mongodb.core.aggregation.Aggregation.newAggregation(
+                  org.springframework.data.mongodb.core.aggregation.Aggregation.out("evil")),
+              "patient", Document.class));
     } finally {
       client.close();
     }

@@ -136,7 +136,7 @@ class ClinicalRulesTest {
   @Test
   void missingSofaNeverNormal() {
     Assessment a = rules.assess(List.of(), t);
-    assertEquals("not_implemented", a.sofaStatus);
+    assertEquals("in_organ_panel", a.sofaStatus);
   }
 
   @Test

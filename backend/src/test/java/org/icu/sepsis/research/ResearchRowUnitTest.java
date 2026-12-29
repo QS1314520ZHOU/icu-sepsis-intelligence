@@ -24,4 +24,21 @@ class ResearchRowUnitTest {
   void weightAcceptsNumericString() {
     assertEquals(62.5, ResearchRow.num("62.5"), 0.001);
   }
+
+  @Test
+  void fluidConflictingDuplicateBucketIsIncompleteNotFirstWins() {
+    var e = new org.icu.sepsis.sepsis.Icu05Rules.Evidence();
+    e.fluidIntakeAvailable = true;
+    var t0 = java.time.Instant.parse("2026-12-20T00:00:00Z");
+    var bucket = t0.plusSeconds(3600);
+    e.fluidIntake.add(new org.icu.sepsis.sepsis.Icu05Rules.FluidIntake(bucket, "IV", 500.0, "a"));
+    e.fluidIntake.add(new org.icu.sepsis.sepsis.Icu05Rules.FluidIntake(bucket, "IV", 900.0, "b"));
+    e.fluidIntake.add(new org.icu.sepsis.sepsis.Icu05Rules.FluidIntake(
+        t0.plusSeconds(7200), "IV", 300.0, "c"));
+    e.fluidIntake.add(new org.icu.sepsis.sepsis.Icu05Rules.FluidIntake(
+        t0.plusSeconds(7200), "IV", 300.0, "d"));
+    double[] out = ResearchRow.fluid(e, t0, t0.plusSeconds(3 * 3600));
+    assertEquals(300.0, out[0], "conflicted bucket excluded, identical duplicate counted once");
+    assertEquals(1.0, out[1], "conflicted bucket marks amount incomplete");
+  }
 }

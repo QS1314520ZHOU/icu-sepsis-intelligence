@@ -61,7 +61,7 @@ export const icu05Reason: Record<string, string> = {
   DATA_MISSING_LAC: '未取到乳酸', DATA_MISSING: '未取到记录', AB_MISSING: '未见抗菌药执行', BC_MISSING: '未见血培养', BC_AFTER_AB: '抗菌药早于血培养',
   FLUID_MISSING: '未见补液执行', FLUID_INSUFFICIENT: '补液量不足', FLUID_AMOUNT_INCOMPLETE: '补液量不完整', LACTATE_RECHECK_MISSING: '未复测乳酸',
   SOURCE_ERROR: '来源读取失败或不完整', MAP_MISSING: '未取到 MAP', WINDOW_OPEN: '时窗未结束', VASO_STATUS_UNKNOWN: 'T0 前用药是否持续未知',
-  K1_SELECTION_UNCONFIRMED: 'K1 选值配置需更新为最高值', K1_WINDOW_UNCONFIRMED: '乳酸取值窗口待确认', K1_WINDOW_NOT_AVAILABLE: 'K1 窗口尚无可评估时间', MAP_NOT_MET: 'MAP≤65', A1_NOT_MET: '乳酸未测',
+  K1_SELECTION_UNCONFIRMED: 'K1 选值配置需更新为最高值', K1_WINDOW_UNCONFIRMED: '乳酸取值窗口待确认', K1_WINDOW_NOT_AVAILABLE: 'K1 窗口尚无可评估时间', K1_WINDOW_OPEN: '乳酸窗口未结束，暂无法判定', MAP_NOT_MET: 'MAP≤65', A1_NOT_MET: '乳酸未测',
   NO_ORGAN_DYSFUNCTION: '未见器官功能障碍证据', NOT_SEPTIC_SHOCK: '未达休克判定', NO_INFECTION_EVIDENCE: '未取得感染证据', INSUFFICIENT_EVIDENCE: '证据不全',
 };
 

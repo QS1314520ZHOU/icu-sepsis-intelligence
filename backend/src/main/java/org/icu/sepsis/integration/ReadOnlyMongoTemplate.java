@@ -89,6 +89,27 @@ public class ReadOnlyMongoTemplate extends MongoTemplate {
   @Override public Document executeCommand(String jsonCommand) { throw denied("executeCommand"); }
   @Override public Document executeCommand(Document command) { throw denied("executeCommand"); }
   @Override public Document executeCommand(Document command, com.mongodb.ReadPreference rp) { throw denied("executeCommand"); }
+  // Callback/factory access hands out the raw writable database/collection; deny outright.
+  @Override public <T> T execute(org.springframework.data.mongodb.core.DbCallback<T> action) { throw denied("execute"); }
+  @Override public <T> T execute(Class<?> entityClass, org.springframework.data.mongodb.core.CollectionCallback<T> action) { throw denied("execute"); }
+  @Override public <T> T execute(String collectionName, org.springframework.data.mongodb.core.CollectionCallback<T> action) { throw denied("execute"); }
+  @Override public org.springframework.data.mongodb.MongoDatabaseFactory getMongoDbFactory() { throw denied("getMongoDbFactory"); }
+  @Override public org.springframework.data.mongodb.MongoDatabaseFactory getMongoDatabaseFactory() { throw denied("getMongoDatabaseFactory"); }
+  @Override public <T> org.springframework.data.mongodb.core.ExecutableAggregationOperation.ExecutableAggregation<T> aggregateAndReturn(Class<T> type) { throw denied("aggregateAndReturn"); }
+
+  // Aggregation reads pass, but $out/$merge stages write; reject those pipelines.
+  private void checkAggregation(org.springframework.data.mongodb.core.aggregation.Aggregation aggregation) {
+    if (aggregation != null && aggregation.getPipeline().isOutOrMerge())
+      throw denied("aggregate:$out/$merge");
+  }
+  @Override public <O> org.springframework.data.mongodb.core.aggregation.AggregationResults<O> aggregate(org.springframework.data.mongodb.core.aggregation.TypedAggregation<?> aggregation, Class<O> outputType) { checkAggregation(aggregation); return super.aggregate(aggregation, outputType); }
+  @Override public <O> org.springframework.data.mongodb.core.aggregation.AggregationResults<O> aggregate(org.springframework.data.mongodb.core.aggregation.TypedAggregation<?> aggregation, String collectionName, Class<O> outputType) { checkAggregation(aggregation); return super.aggregate(aggregation, collectionName, outputType); }
+  @Override public <O> org.springframework.data.mongodb.core.aggregation.AggregationResults<O> aggregate(org.springframework.data.mongodb.core.aggregation.Aggregation aggregation, Class<?> inputType, Class<O> outputType) { checkAggregation(aggregation); return super.aggregate(aggregation, inputType, outputType); }
+  @Override public <O> org.springframework.data.mongodb.core.aggregation.AggregationResults<O> aggregate(org.springframework.data.mongodb.core.aggregation.Aggregation aggregation, String collectionName, Class<O> outputType) { checkAggregation(aggregation); return super.aggregate(aggregation, collectionName, outputType); }
+  @Override public <O> org.springframework.data.util.CloseableIterator<O> aggregateStream(org.springframework.data.mongodb.core.aggregation.TypedAggregation<?> aggregation, String collectionName, Class<O> outputType) { checkAggregation(aggregation); return super.aggregateStream(aggregation, collectionName, outputType); }
+  @Override public <O> org.springframework.data.util.CloseableIterator<O> aggregateStream(org.springframework.data.mongodb.core.aggregation.TypedAggregation<?> aggregation, Class<O> outputType) { checkAggregation(aggregation); return super.aggregateStream(aggregation, outputType); }
+  @Override public <O> org.springframework.data.util.CloseableIterator<O> aggregateStream(org.springframework.data.mongodb.core.aggregation.Aggregation aggregation, Class<?> inputType, Class<O> outputType) { checkAggregation(aggregation); return super.aggregateStream(aggregation, inputType, outputType); }
+  @Override public <O> org.springframework.data.util.CloseableIterator<O> aggregateStream(org.springframework.data.mongodb.core.aggregation.Aggregation aggregation, String collectionName, Class<O> outputType) { checkAggregation(aggregation); return super.aggregateStream(aggregation, collectionName, outputType); }
 
   // ---- driver-level proxies ----
   private static final Set<String> COLLECTION_WRITES =
@@ -105,6 +126,18 @@ public class ReadOnlyMongoTemplate extends MongoTemplate {
     InvocationHandler h =
         (proxy, method, args) -> {
           if (COLLECTION_WRITES.contains(method.getName())) throw denied(method.getName());
+          if ("aggregate".equals(method.getName()) && args != null && args.length > 0
+              && args[0] instanceof java.util.List) {
+            for (Object stage : (java.util.List<?>) args[0]) {
+              if (stage instanceof org.bson.conversions.Bson) {
+                org.bson.BsonDocument doc = ((org.bson.conversions.Bson) stage).toBsonDocument(
+                    org.bson.BsonDocument.class,
+                    com.mongodb.MongoClientSettings.getDefaultCodecRegistry());
+                if (doc.containsKey("$out") || doc.containsKey("$merge"))
+                  throw denied("aggregate:$out/$merge");
+              }
+            }
+          }
           // with* views must stay wrapped, otherwise they unwrap to a writable collection.
           Object result = invoke(delegate, method, args);
           if (result instanceof MongoCollection) return readOnlyCollection((MongoCollection<Document>) result);

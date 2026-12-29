@@ -199,13 +199,29 @@ public final class ResearchRow {
     // Same source as Bundle C3 when intake was read: hourly nursing IV intake
     // buckets in (from, to], gated; drug nominal volume is not added (no shared key).
     if (e.fluidIntakeAvailable || !e.fluidIntake.isEmpty()) {
+      // Mirror Icu05Rules.intakeSum: identical duplicate buckets count once;
+      // conflicting duplicates are excluded and mark the amount incomplete,
+      // never silently resolved to whichever record arrived first.
       double sum = 0, incomplete = 0;
-      Set<Instant> seen = new HashSet<>();
+      Map<Instant, Double> byTime = new LinkedHashMap<>();
+      Set<Instant> conflicted = new HashSet<>();
       for (FluidIntake in : e.fluidIntake) {
         if (in == null || !FluidIntake.IV.equals(in.kind) || in.time == null) continue;
-        if (!in.time.isAfter(from) || in.time.isAfter(to) || !seen.add(in.time)) continue;
-        if (in.ml == null || !org.icu.sepsis.domain.PhysiologicRanges.plausible("IV_INTAKE_HOURLY", in.ml)) incomplete++;
-        else sum += in.ml;
+        if (!in.time.isAfter(from) || in.time.isAfter(to)) continue;
+        if (byTime.containsKey(in.time)) {
+          Double prev = byTime.get(in.time);
+          boolean same = prev == null ? in.ml == null
+              : in.ml != null && Double.compare(prev, in.ml) == 0;
+          if (!same) conflicted.add(in.time);
+          continue;
+        }
+        byTime.put(in.time, in.ml);
+      }
+      for (Map.Entry<Instant, Double> en : byTime.entrySet()) {
+        Double v = en.getValue();
+        if (conflicted.contains(en.getKey()) || v == null
+            || !org.icu.sepsis.domain.PhysiologicRanges.plausible("IV_INTAKE_HOURLY", v)) incomplete++;
+        else sum += v;
       }
       return new double[] {sum, incomplete};
     }
