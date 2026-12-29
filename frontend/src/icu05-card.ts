@@ -6,7 +6,7 @@ import { uuid4 } from './uuid';
 import { Icu05OverridePanel } from './icu05-override-panel';
 import { UiIcon } from './ui-icon';
 
-import { Icu05Item, Icu05Result, Icu05Window, icu05Reason, bedsideActions, nextDue, windowChips, Icu05CaseReview, BedsideAction, fmtLeft, elapsedSinceT0 } from './icu05-view';
+import { Icu05Item, Icu05Result, Icu05Window, icu05Reason, bedsideActions, nextDue, windowChips, Icu05CaseReview, BedsideAction, fmtLeft, elapsedSinceT0, fluidMark } from './icu05-view';
 export type { Icu05Item, Icu05Result, Icu05Window, Icu05Gate, Icu05CultureOrder } from './icu05-view';
 export { icu05Reason } from './icu05-view';
 const TRIGGERS = new Set(['C1', 'C2']);
@@ -204,10 +204,10 @@ export class Icu05Card implements OnChanges, OnDestroy {
     const trigger = TRIGGERS.has(code);
     const at = i.time ? new Date(i.time).toTimeString().slice(0, 5) : '';
     const tip = [i.label, i.detail, at ? '时间 ' + at : '', i.reason ? icu05Reason[i.reason] || i.reason : ''].filter(Boolean).join(' · ');
-    // 补液：格内写出具体量；仅未达标打红 ×，达标写量 + ✓，量不全不打 ×
+    // 补液：格内写累计/目标量（结构化字段），来源与口径在 detail/tip；仅未达标打红 ×
     if (code === 'C3') {
-      const vol = (i.detail || '').trim();
-      if (i.value === true) return { mark: vol || '✓', tone: 'done', time: i.time, tip };
+      const vol = fluidMark(i, w.hours);
+      if (i.value === true) return { mark: vol ? vol + ' ✓' : '✓', tone: 'done', time: i.time, tip };
       if (i.value === false) return { mark: (vol ? vol + ' ' : '') + '×', tone: 'fail', time: i.time, tip };
       if (vol) return { mark: vol, tone: i.reason === 'FLUID_AMOUNT_INCOMPLETE' ? 'flag' : 'quiet', time: i.time, tip };
       if (!w.closed) return { mark: '待', tone: 'wait', time: null, tip: tip + ' · 时窗未结束' };

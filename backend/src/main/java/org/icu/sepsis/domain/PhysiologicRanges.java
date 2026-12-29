@@ -35,6 +35,11 @@ public final class PhysiologicRanges {
       case "PLT": return v >= 0 && v <= 3000;
       case "TBIL": return v >= 0 && v <= 2000;
       case "URINE_OUTPUT": return v >= 0 && v <= 5000;
+      // Hourly nursing intake buckets (ml in one hour): negative or implausibly large
+      // values are recording artifacts, gated out of Bundle fluid accumulation.
+      // IV allows rapid-infusion rates; blood/enteral hourly volumes are smaller.
+      case "IV_INTAKE_HOURLY": return v >= 0 && v <= 10000;
+      case "BLOOD_INTAKE_HOURLY": case "ENTERAL_INTAKE_HOURLY": return v >= 0 && v <= 5000;
       case "WEIGHT": return v > 0 && v <= 500;
       default: return true;
     }

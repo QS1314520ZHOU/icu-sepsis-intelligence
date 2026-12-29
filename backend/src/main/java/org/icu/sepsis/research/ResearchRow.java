@@ -196,6 +196,19 @@ public final class ResearchRow {
   }
 
   static double[] fluid(Evidence e, Instant from, Instant to) {
+    // Same source as Bundle C3 when intake was read: hourly nursing IV intake
+    // buckets in (from, to], gated; drug nominal volume is not added (no shared key).
+    if (e.fluidIntakeAvailable || !e.fluidIntake.isEmpty()) {
+      double sum = 0, incomplete = 0;
+      Set<Instant> seen = new HashSet<>();
+      for (FluidIntake in : e.fluidIntake) {
+        if (in == null || !FluidIntake.IV.equals(in.kind) || in.time == null) continue;
+        if (!in.time.isAfter(from) || in.time.isAfter(to) || !seen.add(in.time)) continue;
+        if (in.ml == null || !org.icu.sepsis.domain.PhysiologicRanges.plausible("IV_INTAKE_HOURLY", in.ml)) incomplete++;
+        else sum += in.ml;
+      }
+      return new double[] {sum, incomplete};
+    }
     double sum = 0, incomplete = 0;
     for (Drug d : e.drugs) {
       if (!in(d.start, from, to)) continue;

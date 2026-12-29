@@ -64,7 +64,7 @@ public class Icu05SourceReader {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PATIENT_ID", "患者 id 需为 24 位十六进制");
     Document p = smartcare.getCollection("patient").find(new Document("_id", new ObjectId(hostPatientId)))
         .projection(new Document("mrn", 1).append("hisPid", 1).append("hospitalTime", 1).append("icuAdmissionTime", 1)
-            .append("admissionTime", 1).append("admissionType", 1)).first();
+            .append("admissionTime", 1).append("admissionType", 1).append("weight", 1)).first();
     if (p == null) throw ApiException.notFound();
     if (encounterId != null && !SmartCareSourceReader.encounterIdOf(p).equals(encounterId))
       throw ApiException.conflict("住院上下文已变化，请重新选择患者。");
@@ -77,6 +77,10 @@ public class Icu05SourceReader {
     e.icuAdmission = toInstant(p.get("icuAdmissionTime"));
     e.hospitalAdmission = toInstant(p.get("admissionTime"));
     e.admissionType = p.getString("admissionType");
+    // Adult weight for the 30 ml/kg fluid target: patient.weight is a string in kg
+    // (field audit: non-empty ~19%, no unit field, no update time). Bedside
+    // param_体重 has no adult data and is NOT used here.
+    e.weightKg = weightKg(p.get("weight"));
     String mrn = p.getString("mrn"), hisPid = p.getString("hisPid");
     try { e.diagnosisText = patients.diagnosisText(hostPatientId); } catch (RuntimeException ex) { e.failed.add("diagnosis"); }
     // ---- T0 = first VI_ICU_ZYYZ order after ICU admission ----
@@ -100,6 +104,7 @@ public class Icu05SourceReader {
     readMap(e, hostPatientId, dFrom, dTo);
     if (withHeartRate) readHeartRate(e, hostPatientId, dFrom, dTo);
     readDrugs(e, hostPatientId, dFrom, dTo);
+    readFluidIntake(e, hostPatientId, Date.from(e.t0), dTo);
     readCultures(e, hisPid, dFrom, dTo);
     return e;
   }
@@ -267,11 +272,11 @@ public class Icu05SourceReader {
         if (list instanceof List) for (Object o : (List<?>) list) {
           if (!(o instanceof Document)) continue;
           Document it = (Document) o;
-          // liquidAmount is the nominal bag volume only. The existing drugExe path (here and in the
-          // quality original, which sums liquidAmount directly) carries no verified actual-infused
-          // volume field, so actualInfusedMl deliberately stays null: order/nominal volume is not
-          // execution volume, and C3 amount judgement remains tri-state unknown until a real
-          // actual-execution field/collection is confirmed on site. Do not invent a field name.
+          // liquidAmount is the nominal bag volume only; drugExe carries no actual-infused
+          // volume field (field audit: full key scan, liquidExe always empty), so
+          // actualInfusedMl deliberately stays null. Bundle fluid amount comes from the
+          // hourly nursing IV intake (readFluidIntake); drugExe is detail/route evidence
+          // and is never summed with intake (no shared key, would double-count).
           DrugItem item = new DrugItem(it.getString("name"), num(it.get("liquidAmount")));
           item.actualInfusedMl = null;
           Object unit = it.get("liquidUnit");
@@ -290,6 +295,62 @@ public class Icu05SourceReader {
         e.drugs.add(drug);
       }
     } catch (RuntimeException ex) { e.failed.add("drugExe"); }
+  }
+
+  /**
+   * Hourly nursing intake buckets (护理出入量): bedside param_YaoYeti_in_hour (IV,
+   * 含泵入药物液体) is the Bundle fluid amount source; param_YaoShuXue_in_hour (输血)
+   * and param_YaoStomach_in_hour (胃肠) are read as reference amounts only and never
+   * counted as resuscitation fluid. Field audit facts: pid is a 24-hex string
+   * ($in [hex, ObjectId] for compatibility), time is an on-the-hour Date label,
+   * fVal preferred with strVal fallback, valid is boolean, unit ml. Buckets are
+   * read for label time in (T0, to]; the rules apply the same (T0, window end]
+   * attribution. VI_ICU_ZYYZ is the order layer and never participates.
+   */
+  private void readFluidIntake(Evidence e, String pid, Date afterT0, Date to) {
+    try {
+      Document q = new Document("pid", new Document("$in", List.of(pid, new ObjectId(pid))))
+          .append("code", new Document("$in", List.of(
+              "param_YaoYeti_in_hour", "param_YaoShuXue_in_hour", "param_YaoStomach_in_hour")))
+          .append("valid", true)
+          .append("time", new Document("$gt", afterT0).append("$lte", to));
+      Set<String> seen = new HashSet<>();
+      for (Document d : bounded(smartcare.getCollection("bedside").find(q)
+          .projection(new Document("code", 1).append("time", 1).append("fVal", 1)
+              .append("strVal", 1).append("valid", 1))
+          .sort(new Document("time", 1)), 1000, e, "fluidIntake")) {
+        FluidIntake in = parseFluidIntake(d);
+        if (in == null) continue;
+        // (pid, code, time) is the bucket identity; duplicates count once.
+        if (!seen.add(in.kind + "|" + in.time)) continue;
+        e.fluidIntake.add(in);
+      }
+      // Read succeeded (truncation, if any, is already in e.failed): zero buckets
+      // now means "read, no record", distinct from "never read".
+      e.fluidIntakeAvailable = true;
+    } catch (RuntimeException ex) { e.failed.add("fluidIntake"); }
+  }
+
+  /** One bedside intake document -> bucket; null when not a valid intake record. */
+  static FluidIntake parseFluidIntake(Document d) {
+    if (d == null || !Boolean.TRUE.equals(d.get("valid"))) return null;
+    String kind = switch (String.valueOf(d.getString("code"))) {
+      case "param_YaoYeti_in_hour" -> FluidIntake.IV;
+      case "param_YaoShuXue_in_hour" -> FluidIntake.BLOOD;
+      case "param_YaoStomach_in_hour" -> FluidIntake.ENTERAL;
+      default -> null;
+    };
+    Instant t = toInstant(d.get("time"));
+    if (kind == null || t == null) return null;
+    Double ml = num(d.get("fVal"));
+    if (ml == null) ml = num(d.get("strVal"));
+    return new FluidIntake(t, kind, ml, "SmartCare.bedside:" + d.get("_id"));
+  }
+
+  /** patient.weight (string, kg) -> adopted weight; outside 20-250 kg not adopted. */
+  static Double weightKg(Object raw) {
+    Double v = num(raw);
+    return v != null && v >= 20 && v <= 250 ? v : null;
   }
 
   private void readCultures(Evidence e, String hisPid, Date from, Date to) {

@@ -6,6 +6,11 @@ export interface Icu05Item {
   threshold?: string; sourceId?: string | null; earliestTime?: string | null; timeMeaning?: string; selection?: string;
   number?: number | null; unit?: string; windowConfirmed?: boolean; windowFrom?: string | null; windowTo?: string | null;
   evaluatedTo?: string | null; windowSource?: string | null; scope?: string;
+  /** C3 fluid structured amounts (ml): accumulated IV intake / target / reference amounts. */
+  actualInfusedMlKnown?: number | null; fluidRecordCount?: number | null; amountComplete?: boolean;
+  fluidTargetMl?: number | null; fluidTargetBasis?: string | null; weightKg?: number | null;
+  fluidSource?: string | null; bloodMlKnown?: number | null; enteralMlKnown?: number | null;
+  drugFluidRecordCount?: number | null; gatedRecordCount?: number | null;
 }
 export interface Icu05Window {
   key: string; hours: number; deadline: string; closed: boolean; finish: boolean | null;
@@ -54,7 +59,7 @@ export interface Icu05Result {
 export const icu05Reason: Record<string, string> = {
   B3_REVIEW_NOT_MET: '第二步经复核未满足',
   DATA_MISSING_LAC: '未取到乳酸', DATA_MISSING: '未取到记录', AB_MISSING: '未见抗菌药执行', BC_MISSING: '未见血培养', BC_AFTER_AB: '抗菌药早于血培养',
-  FLUID_MISSING: '未见补液执行', FLUID_INSUFFICIENT: '补液量不足', FLUID_AMOUNT_INCOMPLETE: '部分补液记录无量', LACTATE_RECHECK_MISSING: '未复测乳酸',
+  FLUID_MISSING: '未见补液执行', FLUID_INSUFFICIENT: '补液量不足', FLUID_AMOUNT_INCOMPLETE: '补液量不完整', LACTATE_RECHECK_MISSING: '未复测乳酸',
   SOURCE_ERROR: '来源读取失败或不完整', MAP_MISSING: '未取到 MAP', WINDOW_OPEN: '时窗未结束', VASO_STATUS_UNKNOWN: 'T0 前用药是否持续未知',
   K1_SELECTION_UNCONFIRMED: 'K1 选值配置需更新为最高值', K1_WINDOW_UNCONFIRMED: '乳酸取值窗口待确认', K1_WINDOW_NOT_AVAILABLE: 'K1 窗口尚无可评估时间', MAP_NOT_MET: 'MAP≤65', A1_NOT_MET: '乳酸未测',
   NO_ORGAN_DYSFUNCTION: '未见器官功能障碍证据', NOT_SEPTIC_SHOCK: '未达休克判定', NO_INFECTION_EVIDENCE: '未取得感染证据', INSUFFICIENT_EVIDENCE: '证据不全',
@@ -116,6 +121,15 @@ export function bedsideActions(d: Icu05Result): BedsideAction[] {
       warn, deadline: state === 'todo' ? pick.w.deadline : null, window: pick.w.key });
   }
   return out;
+}
+function fmtMl(v: number): string { return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(1); }
+/** Short C3 cell text from structured amounts: "1600/1800 ml" (3h/6h) or "250 ml" (1h).
+ *  Falls back to the detail text for older payloads without structured fields. */
+export function fluidMark(i: Icu05Item, hours: number): string {
+  const known = i.actualInfusedMlKnown;
+  if (known == null) return (i.detail || '').trim();
+  if (hours <= 1) return fmtMl(known) + ' ml';
+  return i.fluidTargetMl != null ? fmtMl(known) + '/' + fmtMl(i.fluidTargetMl) + ' ml' : fmtMl(known) + ' ml';
 }
 /** Earliest still-open item and the minutes left until its window closes. */
 export function nextDue(d: Icu05Result): { name: string; window: string; deadline: string; minutesLeft: number } | null {

@@ -64,6 +64,21 @@ public final class Icu05Rules {
   public static final class Drug {
     public Instant start; public List<DrugItem> items = new ArrayList<>(); public List<Action> actions = new ArrayList<>(); public String sourceId;
   }
+  /**
+   * One hourly nursing intake bucket (护理出入量逐时入量, ml). {@code time} is the
+   * on-the-hour bucket label; which hour of fluid it represents is approximate
+   * (整点标签归属近似). kind: IV = 静脉入量 (含泵入药物液体), BLOOD = 输血入量,
+   * ENTERAL = 胃肠入量. Only IV counts toward Bundle fluid; BLOOD/ENTERAL are
+   * reference amounts. ml null = bucket recorded without a usable value.
+   */
+  public static final class FluidIntake {
+    public static final String IV = "IV", BLOOD = "BLOOD", ENTERAL = "ENTERAL";
+    public Instant time; public String kind; public Double ml; public String sourceId;
+    public FluidIntake() {}
+    public FluidIntake(Instant time, String kind, Double ml, String sourceId) {
+      this.time = time; this.kind = kind; this.ml = ml; this.sourceId = sourceId;
+    }
+  }
   public static final class Order {
     public String name; public Instant orderTime; public Instant reviewTime; public String sourceId;
     public Order() {}
@@ -80,6 +95,13 @@ public final class Icu05Rules {
     public String diagnosisText;
     public List<Point> lactate = new ArrayList<>(), pf = new ArrayList<>(), gcs = new ArrayList<>(), map = new ArrayList<>(), hr = new ArrayList<>();
     public List<Drug> drugs = new ArrayList<>();
+    /** Hourly nursing intake buckets; the primary Bundle fluid amount source when read. */
+    public List<FluidIntake> fluidIntake = new ArrayList<>();
+    /** True once the intake source was read successfully (even with zero buckets);
+     *  distinguishes "read, no record" from "never read" (legacy drug-amount path). */
+    public boolean fluidIntakeAvailable = false;
+    /** Adult body weight in kg from the patient record; null when absent/implausible. */
+    public Double weightKg;
     public List<Order> cultureOrders = new ArrayList<>();
     public Set<String> vasoDictionary = new HashSet<>(), antibioticDictionary = new HashSet<>();
     /** Source names whose read failed: bGATemp, score, bedside, drugExe, VI_ICU_ZYYZ, diagnosis. */
@@ -552,29 +574,53 @@ public final class Icu05Rules {
     return latest;
   }
 
-  /**
-   * C3 fluids. Only actual infused volume (actualInfusedMl, ml) counts toward 1500 ml; the nominal
-   * bag volume (liquidMl, from drugExe.drugList[].liquidAmount) is never substituted, because the
-   * existing data path carries no verified actual-infused field (see Icu05SourceReader.readDrugs
-   * and docs/64). Tri-state: known actual sum >=1500 = met even if other records lack amounts;
-   * records exist but amounts are missing/partial and known sum <1500 = null (missing is not 0);
-   * no fluid execution record in the window with a successful source read = not met (FLUID_MISSING);
-   * complete known amounts below 1500 = not met (FLUID_INSUFFICIENT). Duplicate execution records
-   * (same sourceId) are counted once.
-   */
-  static Map<String, Object> fluid(Evidence e, int hours, Instant t0, Instant limit, boolean drugFail) {
-    String label = hours == 1 ? "1h 内开始补液" : "补液 ≥1500 ml";
-    if (fluidDefaultMet(e, t0, limit)) {
-      Map<String, Object> m = item("C3", label, Boolean.TRUE, null, "时窗内乳酸<2且MAP>65，默认完成", null);
-      m.put("actualInfusedMlKnown", null); m.put("fluidRecordCount", null); m.put("amountComplete", false);
-      return m;
-    }
-    if (drugFail) {
-      Map<String, Object> m = item("C3", label, null, null, "", "SOURCE_ERROR");
-      m.put("actualInfusedMlKnown", null); m.put("fluidRecordCount", null); m.put("amountComplete", false);
-      return m;
-    }
-    double sum = 0; boolean incomplete = false, anyKnown = false; Instant firstTime = null; int count = 0;
+  /** Fluid target: 30 ml/kg when a plausible adult weight (20-250 kg) is known,
+   *  otherwise the existing fixed 1500 ml threshold. */
+  static Double adoptedWeightKg(Evidence e) {
+    return e.weightKg != null && Double.isFinite(e.weightKg) && e.weightKg >= 20 && e.weightKg <= 250
+        ? e.weightKg : null;
+  }
+  static double fluidTargetMl(Evidence e) {
+    Double w = adoptedWeightKg(e);
+    return w == null ? FLUID_THRESHOLD_ML : 30 * w;
+  }
+  static String fluidTargetBasis(Evidence e) {
+    Double w = adoptedWeightKg(e);
+    return w == null ? "无可用体重，按 1500 ml" : "30 ml/kg × " + fmt(w) + " kg（患者档案体重）";
+  }
+  static String fluidLabel(Evidence e, int hours) {
+    if (hours == 1) return "1h 内开始补液";
+    return adoptedWeightKg(e) == null ? "补液 ≥1500 ml"
+        : "补液 ≥" + fmt(fluidTargetMl(e)) + " ml（30 ml/kg）";
+  }
+  static final String FLUID_SOURCE_LABEL = "护理出入量静脉入量（含泵入药物液体）";
+
+  /** Structured C3 fields, identical keys on every path (only additions, no renames). */
+  static Map<String, Object> fluidFields(Map<String, Object> m, Evidence e, Double knownMl,
+      Integer recordCount, boolean amountComplete, String source, Double bloodMl, Double enteralMl,
+      Integer drugRecordCount, int gatedCount) {
+    m.put("actualInfusedMlKnown", knownMl);
+    m.put("fluidRecordCount", recordCount);
+    m.put("amountComplete", amountComplete);
+    m.put("fluidTargetMl", fluidTargetMl(e));
+    m.put("fluidTargetBasis", fluidTargetBasis(e));
+    m.put("weightKg", adoptedWeightKg(e));
+    m.put("fluidSource", source);
+    m.put("bloodMlKnown", bloodMl);
+    m.put("enteralMlKnown", enteralMl);
+    m.put("drugFluidRecordCount", drugRecordCount);
+    m.put("gatedRecordCount", gatedCount);
+    return m;
+  }
+
+  /** Drug-execution fluid detail (crystalloid/colloid items): count, first start and
+   *  legacy actual-amount sum. Detail/route evidence only; never added to intake. */
+  static final class DrugFluid {
+    int count = 0; Instant firstTime = null; double actualSum = 0;
+    boolean actualIncomplete = false, anyActualKnown = false;
+  }
+  static DrugFluid drugFluid(Evidence e, Instant t0, Instant limit) {
+    DrugFluid f = new DrugFluid();
     Set<String> seenRecords = new HashSet<>();
     for (Drug d : e.drugs) {
       if (d.start == null || d.start.isBefore(t0) || d.start.isAfter(limit)) continue;
@@ -585,30 +631,174 @@ public final class Icu05Rules {
       for (DrugItem it : d.items) {
         if (fluidType(it.name) == null) continue;
         if (it.liquidMl != null && it.liquidUnitKnown && it.liquidMl < FLUID_MIN_BAG_ML) continue;
-        count++;
-        if (firstTime == null || d.start.isBefore(firstTime)) firstTime = d.start;
-        if (it.actualInfusedMl == null || !it.liquidUnitKnown || !Double.isFinite(it.actualInfusedMl) || it.actualInfusedMl < 0) incomplete = true;
-        else { sum += it.actualInfusedMl; anyKnown = true; }
+        f.count++;
+        if (f.firstTime == null || d.start.isBefore(f.firstTime)) f.firstTime = d.start;
+        if (it.actualInfusedMl == null || !it.liquidUnitKnown || !Double.isFinite(it.actualInfusedMl) || it.actualInfusedMl < 0)
+          f.actualIncomplete = true;
+        else { f.actualSum += it.actualInfusedMl; f.anyActualKnown = true; }
       }
     }
-    Double knownMl = anyKnown ? sum : null;
-    if (hours == 1) {
-      Boolean v = count > 0;
-      String detail = count == 0 ? ""
-          : knownMl != null && knownMl > 0 ? fmt(knownMl) + " ml" : count + " 条晶体/胶体执行";
-      Map<String, Object> m = item("C3", "1h 内开始补液", v, firstTime, detail, v ? null : "FLUID_MISSING");
-      m.put("actualInfusedMlKnown", knownMl); m.put("fluidRecordCount", count); m.put("amountComplete", !incomplete && count > 0);
-      return m;
+    return f;
+  }
+
+  /** Hourly intake accumulation for one kind over buckets with time in (T0, limit]:
+   *  the on-the-hour label at T0 itself belongs to the hour ending at/before T0 and is
+   *  excluded; the label at the window end is included (整点标签归属近似口径).
+   *  Duplicate (kind, time) buckets count once; conflicting duplicates, missing values
+   *  and values outside the physiologic gate are excluded and mark the amount incomplete. */
+  static final class IntakeSum {
+    double sum = 0; int buckets = 0, gated = 0; boolean incomplete = false, anyKnown = false;
+    Instant firstTime = null;
+  }
+  static IntakeSum intakeSum(Evidence e, String kind, Instant t0, Instant limit) {
+    IntakeSum s = new IntakeSum();
+    String gate = FluidIntake.IV.equals(kind) ? "IV_INTAKE_HOURLY"
+        : FluidIntake.BLOOD.equals(kind) ? "BLOOD_INTAKE_HOURLY" : "ENTERAL_INTAKE_HOURLY";
+    Map<Instant, Double> byTime = new LinkedHashMap<>();
+    Set<Instant> conflicted = new HashSet<>();
+    for (FluidIntake in : e.fluidIntake) {
+      if (in == null || !kind.equals(in.kind) || in.time == null) continue;
+      if (!in.time.isAfter(t0) || in.time.isAfter(limit)) continue;
+      if (byTime.containsKey(in.time)) {
+        Double prev = byTime.get(in.time);
+        boolean same = prev == null ? in.ml == null
+            : in.ml != null && Double.compare(prev, in.ml) == 0;
+        if (!same) conflicted.add(in.time);
+        continue;
+      }
+      byTime.put(in.time, in.ml);
     }
-    Boolean v = count == 0 ? Boolean.FALSE
-        : sum >= FLUID_THRESHOLD_ML ? Boolean.TRUE : incomplete ? null : Boolean.FALSE;
-    String detail = count == 0 ? ""
-        : knownMl == null ? count + " 条晶体/胶体执行，实际执行量缺失"
-        : "实际执行量累计 " + fmt(knownMl) + " ml" + (incomplete ? "（部分记录无量）" : "");
-    String reason = v == null ? "FLUID_AMOUNT_INCOMPLETE" : v ? null : count == 0 ? "FLUID_MISSING" : "FLUID_INSUFFICIENT";
-    Map<String, Object> m = item("C3", "补液 ≥1500 ml", v, firstTime, detail, reason);
-    m.put("actualInfusedMlKnown", knownMl); m.put("fluidRecordCount", count); m.put("amountComplete", !incomplete && count > 0);
-    return m;
+    for (Map.Entry<Instant, Double> en : byTime.entrySet()) {
+      s.buckets++;
+      if (s.firstTime == null || en.getKey().isBefore(s.firstTime)) s.firstTime = en.getKey();
+      Double v = en.getValue();
+      if (conflicted.contains(en.getKey()) || v == null
+          || !org.icu.sepsis.domain.PhysiologicRanges.plausible(gate, v)) {
+        s.incomplete = true; s.gated++;
+      } else { s.sum += v; s.anyKnown = true; }
+    }
+    return s;
+  }
+
+  /**
+   * C3 fluids. Primary amount source is the hourly nursing IV intake (护理出入量静脉入量,
+   * 含泵入药物液体): buckets with label time in (T0, window end] are accumulated toward
+   * the target (30 ml/kg with a plausible weight, else 1500 ml). Drug-execution records
+   * (drugExe) carry only nominal bag volume and no shared key with intake buckets, so
+   * they are detail/route evidence and are NEVER added to the intake sum (that would
+   * double-count); transfusion and enteral intake are separate kinds, shown as reference
+   * amounts only. Tri-state: known sum >= target = met even if some buckets are gated;
+   * buckets exist but part is gated/missing and known sum < target = null (missing is
+   * not 0); intake read successfully with no IV bucket and no fluid execution record =
+   * not met (FLUID_MISSING); complete known sum below target (including a recorded 0) =
+   * not met (FLUID_INSUFFICIENT). When intake was never read (legacy/synthetic evidence),
+   * the previous drug actual-amount path applies unchanged. amountComplete means every
+   * IV bucket in the window contributed a plausible value (drug items lacking an actual
+   * amount no longer drag it to false).
+   */
+  static Map<String, Object> fluid(Evidence e, int hours, Instant t0, Instant limit, boolean drugFail) {
+    String label = fluidLabel(e, hours);
+    if (fluidDefaultMet(e, t0, limit)) {
+      Map<String, Object> m = item("C3", label, Boolean.TRUE, null, "时窗内乳酸<2且MAP>65，默认完成", null);
+      return fluidFields(m, e, null, null, false, null, null, null, null, 0);
+    }
+    boolean intakeRead = e.fluidIntakeAvailable || !e.fluidIntake.isEmpty();
+    boolean intakeFailed = e.failed.contains("fluidIntake");
+    if (!intakeRead) {
+      if (drugFail || intakeFailed) {
+        Map<String, Object> m = item("C3", label, null, null, "", "SOURCE_ERROR");
+        return fluidFields(m, e, null, null, false, null, null, null, null, 0);
+      }
+      return legacyFluid(e, hours, t0, limit);
+    }
+    DrugFluid drug = drugFail ? null : drugFluid(e, t0, limit);
+    IntakeSum iv = intakeSum(e, FluidIntake.IV, t0, limit);
+    IntakeSum blood = intakeSum(e, FluidIntake.BLOOD, t0, limit);
+    IntakeSum enteral = intakeSum(e, FluidIntake.ENTERAL, t0, limit);
+    boolean incomplete = iv.incomplete || intakeFailed;
+    Double knownMl = iv.anyKnown ? iv.sum : null;
+    Double bloodMl = blood.anyKnown ? blood.sum : null;
+    Double enteralMl = enteral.anyKnown ? enteral.sum : null;
+    Integer drugCount = drug == null ? null : drug.count;
+    boolean amountComplete = !incomplete && iv.buckets > 0;
+    String reference = referenceDetail(bloodMl, enteralMl);
+    if (hours == 1) {
+      boolean startedByIntake = knownMl != null && knownMl > 0;
+      boolean startedByDrug = drug != null && drug.count > 0;
+      Boolean v = startedByIntake || startedByDrug ? Boolean.TRUE
+          : drugFail || intakeFailed || incomplete ? null : Boolean.FALSE;
+      String detail = startedByIntake
+          ? "已累计 " + fmt(knownMl) + " ml · " + FLUID_SOURCE_LABEL + reference
+          : startedByDrug ? "晶体/胶体执行已开始" + reference
+          : iv.buckets > 0 ? "已累计 " + fmt(knownMl) + " ml · " + FLUID_SOURCE_LABEL + reference : "";
+      Instant first = startedByIntake ? iv.firstTime : drug == null ? null : drug.firstTime;
+      Map<String, Object> m = item("C3", label, v, first, detail,
+          Boolean.TRUE.equals(v) ? null : v == null ? "SOURCE_ERROR" : "FLUID_MISSING");
+      return fluidFields(m, e, knownMl, iv.buckets, amountComplete, FLUID_SOURCE_LABEL,
+          bloodMl, enteralMl, drugCount, iv.gated);
+    }
+    double target = fluidTargetMl(e);
+    Boolean v; String reason;
+    if (iv.buckets == 0 && (drug == null || drug.count == 0)) {
+      // Truly no record on either source; a failed source cannot prove absence.
+      v = drugFail || intakeFailed ? null : Boolean.FALSE;
+      reason = v == null ? "SOURCE_ERROR" : "FLUID_MISSING";
+    } else if (iv.buckets == 0) {
+      v = null; reason = "FLUID_AMOUNT_INCOMPLETE";
+    } else if (knownMl != null && knownMl >= target) {
+      v = Boolean.TRUE; reason = null;
+    } else if (incomplete || knownMl == null) {
+      v = null; reason = "FLUID_AMOUNT_INCOMPLETE";
+    } else {
+      v = Boolean.FALSE; reason = "FLUID_INSUFFICIENT";
+    }
+    String detail;
+    if (iv.buckets == 0 && drug != null && drug.count > 0)
+      detail = drug.count + " 条晶体/胶体执行，护理静脉入量未取到" + reference;
+    else if (knownMl == null && iv.buckets > 0)
+      detail = "护理静脉入量记录异常或缺量，未计入" + reference;
+    else if (knownMl != null)
+      detail = "已累计 " + fmt(knownMl) + " ml / 目标 " + fmt(target) + " ml（" + fluidTargetBasis(e)
+          + "）· " + FLUID_SOURCE_LABEL
+          + (iv.gated > 0 ? "；" + iv.gated + " 条入量记录异常未计入" : "")
+          + reference;
+    else detail = reference.isEmpty() ? "" : reference.substring(1);
+    Instant first = iv.firstTime != null ? iv.firstTime : drug == null ? null : drug.firstTime;
+    Map<String, Object> m = item("C3", label, v, first, detail, reason);
+    return fluidFields(m, e, knownMl, iv.buckets, amountComplete, FLUID_SOURCE_LABEL,
+        bloodMl, enteralMl, drugCount, iv.gated);
+  }
+
+  static String referenceDetail(Double bloodMl, Double enteralMl) {
+    List<String> parts = new ArrayList<>();
+    if (bloodMl != null && bloodMl > 0) parts.add("输血参考 " + fmt(bloodMl) + " ml");
+    if (enteralMl != null && enteralMl > 0) parts.add("胃肠参考 " + fmt(enteralMl) + " ml");
+    return parts.isEmpty() ? "" : "；" + String.join("、", parts) + "（不计入补液）";
+  }
+
+  /** Legacy path for evidence without intake reading: drug actual amounts only
+   *  (nominal bag volume never substituted). Production evidence now reads intake. */
+  static Map<String, Object> legacyFluid(Evidence e, int hours, Instant t0, Instant limit) {
+    DrugFluid f = drugFluid(e, t0, limit);
+    Double knownMl = f.anyActualKnown ? f.actualSum : null;
+    double target = fluidTargetMl(e);
+    if (hours == 1) {
+      Boolean v = f.count > 0;
+      String detail = f.count == 0 ? ""
+          : knownMl != null && knownMl > 0 ? fmt(knownMl) + " ml" : f.count + " 条晶体/胶体执行";
+      Map<String, Object> m = item("C3", "1h 内开始补液", v, f.firstTime, detail, v ? null : "FLUID_MISSING");
+      return fluidFields(m, e, knownMl, f.count, !f.actualIncomplete && f.count > 0,
+          "执行记录实际量", null, null, f.count, 0);
+    }
+    Boolean v = f.count == 0 ? Boolean.FALSE
+        : f.actualSum >= target ? Boolean.TRUE : f.actualIncomplete ? null : Boolean.FALSE;
+    String detail = f.count == 0 ? ""
+        : knownMl == null ? f.count + " 条晶体/胶体执行，实际执行量缺失"
+        : "实际执行量累计 " + fmt(knownMl) + " ml" + (f.actualIncomplete ? "（部分记录无量）" : "");
+    String reason = v == null ? "FLUID_AMOUNT_INCOMPLETE" : v ? null : f.count == 0 ? "FLUID_MISSING" : "FLUID_INSUFFICIENT";
+    Map<String, Object> m = item("C3", fluidLabel(e, hours), v, f.firstTime, detail, reason);
+    return fluidFields(m, e, knownMl, f.count, !f.actualIncomplete && f.count > 0,
+        "执行记录实际量", null, null, f.count, 0);
   }
 
   static Map<String, Object> vasopressor(String code, String label, Evidence e, Instant from, Instant to) {
@@ -720,7 +910,8 @@ public final class Icu05Rules {
 
   private static final Map<String, String> FAILED_NAMES = Map.of(
       "VI_ICU_EXAM_ITEM", "检验报告", "VI_ICU_EXAM_ITEM.lactate", "检验乳酸", "VI_ICU_ZYYZ", "医嘱",
-      "bGATemp", "血气", "bedside", "观察项", "diagnosis", "诊断", "drugExe", "执行用药", "score", "评分");
+      "bGATemp", "血气", "bedside", "观察项", "diagnosis", "诊断", "drugExe", "执行用药", "score", "评分",
+      "fluidIntake", "护理出入量");
 
   static String failedName(String key) { return FAILED_NAMES.getOrDefault(key, key); }
 
@@ -728,9 +919,9 @@ public final class Icu05Rules {
     List<String> l = new ArrayList<>();
     l.add("K1 按 T0 前 2h 至 T0 后 1h（不早于本次入院）窗口内有效乳酸最高值判定 ≥2 mmol/L；窗口未关闭时低于阈值或缺失保持无法判定，不按不满足计。仅用于本地质控候选筛查，需结合 K2、感染证据与人工复核，不等同临床确诊。");
     l.add("乳酸、氧合指数取血气记录，按病案号关联，动/静脉标本未区分。");
-    l.add("抗菌药、补液、升压药取执行用药的开始时间，药名按关键词与药品字典识别。");
+    l.add("抗菌药、升压药取执行用药的开始时间，药名按关键词与药品字典识别；补液执行明细同样取执行用药，但补液量不取执行单标称量。");
     l.add("血培养取医嘱" + ("orderTime".equals(e.cultureTimeField) ? "开立时间" : "审核时间") + "，不等于实际采血时间。");
-    l.add("补液只计单独输注的晶体/胶体（作为其他药物溶媒、或单袋 <100 ml 的不计），仅累计单位已确认的实际执行量；现有执行记录只有整袋标称量、无经核实的实际执行量字段，标称量不视为实际执行量，量缺失时 3h/6h 量判定保持无法判定、不按 0 计；未按体重 30 ml/kg 换算。");
+    l.add("补液量取护理出入量逐时静脉入量累计（含泵入药物液体），按整点小时标签归属判定窗（标签在 T0 之后、窗口终点及以内计入，属近似口径）；执行单只有整袋标称量且与入量记录无共同键，标称量不计入、两边不叠加，执行单仅作明细与 1h 是否开始的证据。输血、胃肠入量不计入补液，仅单列参考。目标量有可用体重（患者档案体重，20–250 kg）时按 30 ml/kg，无体重按 1500 ml 并标注。入量记录异常（负值或异常大值）不计入并标注；量不完整时 3h/6h 判定保持无法判定、不按 0 计；真无入量与执行记录才判未见补液。静脉入量的上游生成口径（是否含冲洗液、泵入覆盖范围）待现场确认。");
     l.add("补液默认完成：时窗内最新有效乳酸 <2 mmol/L 且 MAP >65 mmHg 时，补液项直接计为完成，不要求输注记录；任一数值缺失、乳酸单位未确认、最新时点同刻冲突、或乳酸/血压来源读取失败与截断时，仍按实际输注记录判定。执行用药来源读取失败不影响该默认完成（依据生命体征），该情况下抗菌药等其他项仍显示无法判定，窗口不会因此判为达标。");
     l.add("先培养后抗菌：比较首剂抗菌药与首次血培养，均自门控起点（T0 前 24h，不早于入院）起查找；多巴酚丁胺、米力农等强心药不计为升压药。");
     l.add("自动判定与人工覆盖分别保留；感染部位确认未接入；质控候选结果不是临床诊断。");

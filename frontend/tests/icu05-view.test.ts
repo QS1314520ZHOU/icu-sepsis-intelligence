@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bedsideActions, nextDue, relT0, fmtLeft, windowChips, lactateClearance, verdictBasis, elapsedSinceT0 } from '../src/icu05-view.ts';
+import { bedsideActions, nextDue, relT0, fmtLeft, windowChips, lactateClearance, verdictBasis, elapsedSinceT0, fluidMark } from '../src/icu05-view.ts';
 import type { Icu05Result } from '../src/icu05-view.ts';
 
 const T0 = Date.parse('2026-10-31T08:00:00Z'), at = (m: number) => new Date(T0 + m * 60000).toISOString();
@@ -42,4 +42,21 @@ test('window chips, clearance and verdict basis', () => {
   assert.deepEqual(windowChips(fixture()).map(c => c.label), ['未达标', '未达标', '剩 2h20m']);
   assert.equal(lactateClearance(4.6, 3.5), 24); assert.equal(lactateClearance(null, 3), null); assert.equal(lactateClearance(0, 1), null);
   assert.deepEqual(verdictBasis(fixture()), ['首次乳酸 4.6', 'MAP 58（有创）', '去甲肾上腺素', '感染：肺炎 / 美罗培南']);
+});
+
+test('fluid mark shows accumulated/target from structured amounts', () => {
+  const c3 = { code: 'C3', label: '补液 ≥1800 ml（30 ml/kg）', value: true, time: at(60),
+    detail: '已累计 1850 ml / 目标 1800 ml（30 ml/kg × 60 kg）· 护理出入量静脉入量（含泵入药物液体）',
+    reason: null, actualInfusedMlKnown: 1850, fluidTargetMl: 1800, amountComplete: true };
+  assert.equal(fluidMark(c3, 3), '1850/1800 ml');
+  assert.equal(fluidMark({ ...c3, actualInfusedMlKnown: 250 }, 1), '250 ml');
+  assert.equal(fluidMark({ ...c3, actualInfusedMlKnown: 0 }, 3), '0/1800 ml', 'recorded zero stays visible');
+  assert.equal(fluidMark({ ...c3, actualInfusedMlKnown: null, detail: '2 条晶体/胶体执行' }, 3),
+    '2 条晶体/胶体执行', 'older payloads fall back to detail');
+  const d = fixture();
+  d.windows[2].items = d.windows[2].items.map(i => i.code === 'C3' ? c3 : i);
+  const action = bedsideActions(d).find(x => x.code === 'C3')!;
+  assert.match(action.detail, /已累计 1850 ml \/ 目标 1800 ml/);
+  assert.match(action.detail, /护理出入量静脉入量/);
+  assert.ok(!/param_|bedside|drugExe/.test(action.detail), 'no technical identifiers in UI text');
 });
