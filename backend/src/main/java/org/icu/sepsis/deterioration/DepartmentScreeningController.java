@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 /** Read-only department batch screening. The department comes from the authenticated grant/config, never a request parameter. */
 @RestController
 @RequestMapping("/api/v1/department-screening")
-@PreAuthorize("hasAnyRole('DOCTOR','QUALITY','NURSE')")
+@PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
+@org.springframework.validation.annotation.Validated
 public class DepartmentScreeningController {
   private final Store store;
   private final DeteriorationService deterioration;
@@ -36,7 +37,7 @@ public class DepartmentScreeningController {
   }
 
   @GetMapping("/patients")
-  public Envelope<?> patients(@RequestParam(defaultValue = "0") @Min(0) @Max(100000) int page,
+  public Envelope<?> patients(@RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "100") @Min(1) @Max(100) int size) {
     String dept = authorizedDepartment();
     SmartCareSourceReader reader = requireSource();
@@ -54,13 +55,15 @@ public class DepartmentScreeningController {
   }
 
   @GetMapping("/icu08-official")
-  public Envelope<?> icu08Official(@RequestParam String period) {
+  @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
+  public Envelope<?> icu08Official(@RequestParam @javax.validation.constraints.Pattern(regexp = "\\d{4}-\\d{2}") String period) {
     String dept = authorizedDepartment();
     return Envelope.ok(requireSource().icu08OfficialAudit(dept, period));
   }
 
   @GetMapping("/icu08-recompute")
-  public Envelope<?> icu08Recompute(@RequestParam String period) {
+  @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
+  public Envelope<?> icu08Recompute(@RequestParam @javax.validation.constraints.Pattern(regexp = "\\d{4}-\\d{2}") String period) {
     String dept = authorizedDepartment();
     return Envelope.ok(requireSource().icu08MonthlyRecompute(dept, period));
   }

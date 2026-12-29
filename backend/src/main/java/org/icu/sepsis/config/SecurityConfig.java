@@ -44,6 +44,10 @@ public class SecurityConfig {
     h.addFilterBefore(
         new org.icu.sepsis.embed.EmbedBearerFilter(embed, hostGrants, mapper),
         org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class);
+    h.addFilterBefore(
+        new CsrfOriginFilter(embed, mapper),
+        org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class);
+    // CSRF: stateless Basic/Bearer API; see CsrfOriginFilter for the assessment + Origin gate.
     h.csrf()
         .disable()
         .sessionManagement()

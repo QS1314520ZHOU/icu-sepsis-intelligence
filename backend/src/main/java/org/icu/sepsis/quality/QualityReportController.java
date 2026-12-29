@@ -4,12 +4,12 @@ import org.icu.sepsis.ai.AiUsageStatsService;
 import org.icu.sepsis.api.Envelope;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.access.prepost.PreAuthorize;
-@RestController @RequestMapping("/api/v1/quality") @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
+@RestController @RequestMapping("/api/v1/quality") @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')") @org.springframework.validation.annotation.Validated
 public class QualityReportController {
  private final Icu05BoardService board;private final AiUsageStatsService usage;
  public QualityReportController(Icu05BoardService board,AiUsageStatsService usage){this.board=board;this.usage=usage;}
- @GetMapping("/ai-usage") public Envelope<?> usage(@RequestParam(defaultValue="7") int days){return Envelope.ok(usage.report(days));}
- @GetMapping("/icu05-report") public Envelope<?> report(@RequestParam(defaultValue="7") int days){return Envelope.ok(render(board.board(days)));}
+ @GetMapping("/ai-usage") public Envelope<?> usage(@RequestParam(defaultValue="7") @javax.validation.constraints.Min(1) @javax.validation.constraints.Max(31) int days){return Envelope.ok(usage.report(days));}
+ @GetMapping("/icu05-report") public Envelope<?> report(@RequestParam(defaultValue="7") @javax.validation.constraints.Min(1) @javax.validation.constraints.Max(31) int days){return Envelope.ok(render(board.board(days)));}
  static Map<String,Object> render(Map<String,Object> data){StringBuilder text=new StringBuilder("ICU-05 本地质控统计报告（确定性统计，非正式上报）\n");
   text.append("统计范围：").append(data.get("from")).append(" 至 ").append(data.get("to")).append("\n规则版本：").append(data.get("ruleVersion")).append("\n");
   text.append("筛查病例：").append(data.get("screened")).append("；纳入分母：").append(data.get("denominator")).append("；候选条件未知：").append(data.get("classificationUnknown")).append("；纳入未知：").append(data.get("poolUnknown")).append("\n");

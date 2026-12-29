@@ -281,7 +281,7 @@ public class KnowledgeBase {
       log.info("Knowledge embeddings ready: {} chunks", m.size());
     } catch (RuntimeException e) {
       vectorStatus = "failed";
-      log.warn("Knowledge embedding unavailable, lexical retrieval only (retry in 10 min): {}", e.getMessage());
+      log.warn("Knowledge embedding unavailable, lexical retrieval only (retry in 10 min): {}", e.getClass().getSimpleName());
     }
   }
 

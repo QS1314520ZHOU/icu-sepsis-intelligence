@@ -36,8 +36,8 @@
 ### 纯 iframe（推荐现场）
 ```bash
 CLINICAL_SOURCE_MODE=smartcare
-SMARTCARE_MONGO_URI=mongodb://192.168.31.185:27017/SmartCare
-DATACENTER_MONGO_URI=mongodb://192.168.31.185:27017/DataCenter
+SMARTCARE_MONGO_URI=mongodb://<SMARTCARE_HOST>:27017/SmartCare
+DATACENTER_MONGO_URI=mongodb://<SMARTCARE_HOST>:27017/DataCenter
 # 医院库若免密可留空；有账号再填（或直接写进 URI：mongodb://user:pass@host:27017/SmartCare?authSource=SmartCare）
 SMARTCARE_MONGO_USERNAME=
 SMARTCARE_MONGO_PASSWORD=
@@ -46,7 +46,7 @@ DATACENTER_MONGO_USERNAME=
 DATACENTER_MONGO_PASSWORD=
 DATACENTER_MONGO_AUTH_SOURCE=
 MONGODB_URI=mongodb://127.0.0.1:27027/icu_sepsis_demo?replicaSet=rs0
-EMBED_PARENT_ORIGINS=http://192.168.31.167:60000
+EMBED_PARENT_ORIGINS=http://<HOST_IP>:60000
 EMBED_ALLOW_INSECURE_LAN_ORIGINS=true
 # 本地 Basic 启动用，不是医院 SSO
 DOCTOR_PASSWORD=至少十六位随机密码
@@ -56,7 +56,7 @@ QUALITY_PASSWORD=至少十六位随机密码
 
 模板：`scripts/iframe.env.example`。
 
-现场实测 `192.168.31.185:27017` 可免密列出 `SmartCare` / `DataCenter`；若医院后续开了鉴权，只填上面 USERNAME/PASSWORD 即可，无需改代码。
+现场实测 `<SMARTCARE_HOST>:27017` 可免密列出 `SmartCare` / `DataCenter`；若医院后续开了鉴权，只填上面 USERNAME/PASSWORD 即可，无需改代码。
 
 ### 演示票据（可选）
 ```bash
@@ -131,3 +131,14 @@ EMBED_PARENT_ORIGINS=https://icu.example.test
 实际宿主/子应用 origin 与反向代理路径、现有消息约定、可信 SSO 的签发/兑换方式、patientId 与 encounterId 的权威映射、患者授权策略、现场 Java/Angular/Mongo 版本与正式规则审批。这里没有读取或连接真实医院患者库，也未对宿主截图中的真实患者进行复刻或导入。
 
 当前交付默认根路径部署。若挂在 /sepsis/ 等非根路径，需一并配置 Angular base href、路由匹配、资源/API前缀及代理重写，不能只修改iframe的src。
+
+## 宿主签名票据（host-context 失败关闭）
+
+宿主服务端用与本服务相同的 `HOST_TICKET_SECRET`（≥32 位）签发短时票据，经 SmartCare 消息 `token` 字段传给 iframe，前端透传到 `POST /embed-api/host-context` 的 `token`：
+
+```
+payload = {"patientId":"<24hex>","role":"doctor|nurse|quality","sub":"<宿主账号>","origin":"<宿主origin>","department":"<可选>","exp":<epoch秒,≤1h>}
+token = base64url(json(payload)) + "." + base64url(HMAC_SHA256(secret, base64url(json(payload))))
+```
+
+配置密钥后无票据/票据无效一律拒绝；角色与账号只认票据。未配置密钥且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse。源库账号须为只读角色，启动校验不过拒绝启动（免密需显式 `SOURCE_ALLOW_NO_AUTH=true`，仅限隔离内网评估后使用）。

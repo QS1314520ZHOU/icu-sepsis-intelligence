@@ -323,9 +323,24 @@ public class AiAssistService {
   }
   static final Map<String, String> STATUS_CN = Map.of("pending", "待审核", "acknowledged", "已接收", "deferred", "暂缓", "confirmed", "已确认");
 
-  private final java.util.concurrent.ExecutorService background = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-    Thread t = new Thread(r, "ai-alert-explain"); t.setDaemon(true); return t;
-  });
+  // Bounded queue: background explanations are best-effort and must never pile up unboundedly.
+  private final java.util.concurrent.ExecutorService background =
+      new java.util.concurrent.ThreadPoolExecutor(
+          1,
+          1,
+          0L,
+          java.util.concurrent.TimeUnit.MILLISECONDS,
+          new java.util.concurrent.ArrayBlockingQueue<>(16),
+          r -> {
+            Thread t = new Thread(r, "ai-alert-explain");
+            t.setDaemon(true);
+            return t;
+          },
+          new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+  // Singleflight: identical concurrent generations share one model call.
+  private final java.util.concurrent.ConcurrentHashMap<
+          String, java.util.concurrent.CompletableFuture<Map<String, Object>>>
+      inflight = new java.util.concurrent.ConcurrentHashMap<>();
 
   Map<String, Object> generate(Patient p, Spec spec, String actor, List<String[]> pre, String extra, String alertId) {
     return generate(p, spec, actor, pre, extra, alertId, true);
@@ -336,6 +351,36 @@ public class AiAssistService {
   }
 
   Map<String, Object> generate(Patient p, Spec spec, String actor, List<String[]> pre, String extra, String alertId, boolean patientFacts, boolean refresh) {
+    String flightKey =
+        spec.kind + "|" + p.id + "|" + p.encounterId + "|" + alertId + "|"
+            + sha(String.valueOf(extra) + "|" + pre.stream().map(f -> String.join("=", f)).collect(Collectors.joining(";")));
+    if (inflight.size() >= 64 && !inflight.containsKey(flightKey))
+      throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "AI_BUSY", "AI 生成队列已满，请稍后再试");
+    java.util.concurrent.CompletableFuture<Map<String, Object>> mine =
+        new java.util.concurrent.CompletableFuture<>();
+    java.util.concurrent.CompletableFuture<Map<String, Object>> existing =
+        inflight.putIfAbsent(flightKey, mine);
+    if (existing != null) {
+      try {
+        return new LinkedHashMap<>(existing.get(120, java.util.concurrent.TimeUnit.SECONDS));
+      } catch (Exception e) {
+        throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "AI_BUSY", "相同 AI 生成正在进行，请稍后再试");
+      }
+    }
+    try {
+      Map<String, Object> out =
+          generateInternal(p, spec, actor, pre, extra, alertId, patientFacts, refresh);
+      mine.complete(out);
+      return out;
+    } catch (RuntimeException e) {
+      mine.completeExceptionally(e);
+      throw e;
+    } finally {
+      inflight.remove(flightKey, mine);
+    }
+  }
+
+  Map<String, Object> generateInternal(Patient p, Spec spec, String actor, List<String[]> pre, String extra, String alertId, boolean patientFacts, boolean refresh) {
     Instant now = Instant.now();
     List<Fact> facts = new ArrayList<>();
     for (String[] f : pre) context.add(facts, f[0], f[1], null);

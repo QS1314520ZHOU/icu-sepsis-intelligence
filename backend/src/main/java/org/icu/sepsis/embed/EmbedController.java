@@ -10,13 +10,18 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
+@org.springframework.validation.annotation.Validated
 public class EmbedController {
   private final EmbedAccess access;
   private final Store store;
+  private final HostGrantRegistry hostGrants;
+  private final HostTicketVerifier tickets;
 
-  public EmbedController(EmbedAccess a, Store s) {
+  public EmbedController(EmbedAccess a, Store s, HostGrantRegistry h, HostTicketVerifier t) {
     access = a;
     store = s;
+    hostGrants = h;
+    tickets = t;
   }
 
   public static class Issue {
@@ -51,16 +56,20 @@ public class EmbedController {
     public String channel;
   }
 
+  /** Never enumerate configured parent origins; only answer for the caller's own origin. */
   @GetMapping("/embed-api/config")
-  public Envelope<?> config() {
+  public Envelope<?> config(
+      @RequestParam(required = false) @Size(max = 200) String parentOrigin) {
     return Envelope.ok(
         Views.map(
-            "allowedParentOrigins",
-            access.origins,
+            "parentOriginAllowed",
+            parentOrigin != null && access.allowsParentOrigin(parentOrigin),
             "protocolVersion",
             1,
             "demoIssuer",
-            access.demo));
+            access.demo,
+            "hostTicketRequired",
+            tickets.ticketRequired()));
   }
 
   @PostMapping("/api/v1/embed-codes")
@@ -78,8 +87,10 @@ public class EmbedController {
 
   @PostMapping("/embed-api/revoke")
   public Envelope<?> revoke() {
-    access.revoke(EmbedAccess.current());
-    return Envelope.ok(Views.map("revoked", true));
+    EmbedAccess.Grant grant = EmbedAccess.current();
+    access.revoke(grant);
+    hostGrants.revoke(grant); // host-context tokens live in the host registry
+    return Envelope.ok(Views.map("revoked", grant != null));
   }
 
   @PostMapping("/embed-api/exchange")

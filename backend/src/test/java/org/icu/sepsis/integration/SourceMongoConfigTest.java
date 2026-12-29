@@ -10,18 +10,18 @@ class SourceMongoConfigTest {
   void sourceUrisPointAtDistinctDatabases() {
     assertEquals(
         "SmartCare",
-        new ConnectionString("mongodb://192.168.31.185:27017/SmartCare").getDatabase());
+        new ConnectionString("mongodb://<SMARTCARE_HOST>:27017/SmartCare").getDatabase());
     assertEquals(
         "DataCenter",
-        new ConnectionString("mongodb://192.168.31.185:27017/DataCenter").getDatabase());
+        new ConnectionString("mongodb://<SMARTCARE_HOST>:27017/DataCenter").getDatabase());
   }
 
   @Test
   void independentAuthSourcesDoNotCross() {
     ConnectionString sc =
-        new ConnectionString("mongodb://u:sc@192.168.31.185:27017/SmartCare?authSource=SmartCare");
+        new ConnectionString("mongodb://u:sc@<SMARTCARE_HOST>:27017/SmartCare?authSource=SmartCare");
     ConnectionString dc =
-        new ConnectionString("mongodb://u:dc@192.168.31.185:27017/DataCenter?authSource=DataCenter");
+        new ConnectionString("mongodb://u:dc@<SMARTCARE_HOST>:27017/DataCenter?authSource=DataCenter");
     assertNotNull(sc.getCredential());
     assertNotNull(dc.getCredential());
     assertEquals("SmartCare", sc.getCredential().getSource());

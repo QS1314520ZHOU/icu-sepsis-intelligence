@@ -55,7 +55,7 @@ public class ResearchExportRunner implements CommandLineRunner {
 
   @Override public void run(String... args) throws Exception {
     int code = 0;
-    try { export(); } catch (Exception e) { log.error("research export failed: {}", e.getMessage()); code = 2; }
+    try { export(); } catch (Exception e) { log.error("research export failed: {}", e.getClass().getSimpleName()); code = 2; }
     int c = code;
     System.exit(org.springframework.boot.SpringApplication.exit(ctx, () -> c));
   }

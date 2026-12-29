@@ -19,22 +19,46 @@ public class HostGrantRegistry {
   private final Map<String, EmbedAccess.Grant> tokens = new ConcurrentHashMap<>();
   private final java.security.SecureRandom random = new java.security.SecureRandom();
 
-  public synchronized Map<String, Object> issue(String parentOrigin, Patient patient, String hostRole) {
+  /**
+   * @param role resolved server-side (ticket claim or least-privilege fallback), never the raw
+   *     request account field
+   * @param departmentReadAllowed only for verified tickets (or demo); unverified grants are
+   *     patient-scoped so a forged host-context call cannot enumerate the department
+   */
+  public synchronized Map<String, Object> issue(
+      String parentOrigin,
+      Patient patient,
+      String role,
+      String subject,
+      boolean verified,
+      boolean departmentReadAllowed) {
     if (parentOrigin == null || parentOrigin.isBlank())
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PARENT_ORIGIN", "缺少宿主来源");
     if (patient == null || patient.id == null)
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PATIENT", "患者上下文无效");
     purge();
-    if (tokens.size() >= 500)
+    // Anti fill-up: a new grant for the same origin+patient+subject replaces the old one, and
+    // each origin is capped well below the global cap so one caller cannot exhaust it.
+    String username = subject == null || subject.isBlank() ? "host" : "host:" + subject;
+    tokens
+        .entrySet()
+        .removeIf(
+            e ->
+                parentOrigin.equals(e.getValue().parentOrigin)
+                    && patient.id.equals(e.getValue().patientId)
+                    && username.equals(e.getValue().username));
+    long perOrigin =
+        tokens.values().stream().filter(t -> parentOrigin.equals(t.parentOrigin)).count();
+    if (tokens.size() >= 500 || perOrigin >= 150)
       throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "HOST_GRANT_CAPACITY", "宿主授权容量已满");
     EmbedAccess.Grant g = new EmbedAccess.Grant();
-    g.username = "host";
-    String role = "doctor".equalsIgnoreCase(hostRole) ? "DOCTOR"
-        : "quality".equalsIgnoreCase(hostRole) ? "QUALITY" : "NURSE";
-    g.authorities = new ArrayList<>(List.of(new SimpleGrantedAuthority("ROLE_" + role)));
-    // The department batch is read-only. Host nurses may screen the visible ICU roster;
-    // clinical write endpoints remain separately protected by doctor-only rules.
-    g.departmentReadAllowed = true;
+    g.username = username;
+    String resolved =
+        "DOCTOR".equals(role) || "QUALITY".equals(role) || "NURSE".equals(role) ? role : "NURSE";
+    g.authorities = new ArrayList<>(List.of(new SimpleGrantedAuthority("ROLE_" + resolved)));
+    g.departmentReadAllowed = departmentReadAllowed;
+    g.verified = verified;
+    g.authSource = verified ? "host-ticket" : "host-unverified";
     g.patientId = patient.id;
     g.encounterId = patient.encounterId;
     g.department = patient.department;

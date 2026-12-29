@@ -14,7 +14,7 @@ import org.springframework.security.core.Authentication;
 public class ClinicalTimelineController {
  private final Store store;private final ClinicalTimelineService timeline;private final AiAssistService ai;
  public ClinicalTimelineController(Store store,ClinicalTimelineService timeline,AiAssistService ai){this.store=store;this.timeline=timeline;this.ai=ai;}
- @GetMapping("/patients/{id}/clinical-timeline")
+ @GetMapping("/patients/{id}/clinical-timeline") @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
  public Envelope<?> read(@PathVariable String id,@RequestParam(defaultValue="24") @Min(1) @Max(720) int hours,@RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) Instant end,@RequestParam(defaultValue="retrospective") @Pattern(regexp="retrospective|known_at") String mode){return Envelope.ok(timeline.read(store.patient(id),hours,end,mode).view());}
  public static class Request {
   @Min(1) @Max(720) public int hours=24;public Instant end,start;

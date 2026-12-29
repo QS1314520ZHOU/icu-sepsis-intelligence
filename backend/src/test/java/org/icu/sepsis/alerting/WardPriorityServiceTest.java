@@ -19,7 +19,7 @@ class WardPriorityServiceTest {
   @Test void reReviewComesFirstWithinSeverityAndInputOrderDoesNotMatter(){Alert a=alert("a","a","high"),b=alert("b","b","high");b.needsReReview=true;
     assertEquals("b",WardPriorityService.aggregate(List.of(a,b)).get(0).patientId);assertEquals("b",WardPriorityService.aggregate(List.of(b,a)).get(0).patientId);
     a.status="rejected";assertEquals(1,WardPriorityService.aggregate(List.of(a,b)).size());}
-  @Test void queryUsesWholeDepartmentAndHasNoLimit(){MongoTemplate db=mock(MongoTemplate.class);when(db.find(any(Query.class),eq(Alert.class))).thenReturn(List.of());
+  @Test void queryUsesWholeDepartmentWithExplicitLimit(){MongoTemplate db=mock(MongoTemplate.class);when(db.find(any(Query.class),eq(Alert.class))).thenReturn(List.of());
     new WardPriorityService(new Store(db,"ICU",new ObjectMapper()),Clock.systemUTC()).snapshot();var query=org.mockito.ArgumentCaptor.forClass(Query.class);verify(db).find(query.capture(),eq(Alert.class));
-    assertEquals(0,query.getValue().getLimit());assertEquals("ICU",query.getValue().getQueryObject().get("department"));}
+    assertEquals(1000,query.getValue().getLimit());assertEquals("ICU",query.getValue().getQueryObject().get("department"));}
 }

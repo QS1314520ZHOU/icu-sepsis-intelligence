@@ -14,7 +14,7 @@ public class ClinicalNoteService {
   public ClinicalNoteService(Store store,Clock clock,ClinicalNoteProperties props,ClinicalNoteCrypto crypto,ObjectProvider<ClinicalNoteSource> source,ObjectMapper json){
     this.store=store;this.clock=clock;this.props=props;this.crypto=crypto;this.source=source;this.json=json;}
   Patient authorizedPatient(String id){Patient p=store.patient(id);var grant=org.icu.sepsis.embed.EmbedAccess.current();
-    if(grant!=null&&grant.department!=null&&!grant.department.equals(p.department))throw new ApiException(HttpStatus.FORBIDDEN,"PATIENT_SCOPE_DENIED","当前授权不包含此科室病程快照");return p;}
+    if(grant!=null&&grant.department!=null&&!grant.department.equals(p.department))throw ApiException.notFound();return p;}
   static Criteria scope(Patient p){return Criteria.where("patientId").is(p.id).and("encounterId").is(p.encounterId).and("department").is(p.department);}
   ClinicalNoteSyncState state(Patient p){return store.db.findOne(Query.query(scope(p)),ClinicalNoteSyncState.class);}
   public Map<String,Object> list(String patientId,int page,int size,String actor){Patient p=authorizedPatient(patientId);ClinicalNoteSyncState state=state(p);

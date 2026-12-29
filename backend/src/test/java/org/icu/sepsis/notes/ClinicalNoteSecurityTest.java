@@ -12,7 +12,9 @@ class ClinicalNoteSecurityTest {
    var reviewController=context.getBean(ClinicalNoteReviewController.class);
    var evidenceController=context.getBean(ClinicalNoteEvidenceController.class);
    var viewer=role("ROLE_VIEWER");assertThrows(AccessDeniedException.class,()->controller.list("p",0,20,viewer));verifyNoInteractions(service,evidence);
-   for(String name:new String[]{"ROLE_NURSE","ROLE_QUALITY"}){var actor=role(name);assertNotNull(controller.list("p",0,20,actor));assertThrows(AccessDeniedException.class,()->controller.sync("p",actor));assertThrows(AccessDeniedException.class,()->reviewController.draft("p",null,actor));assertThrows(AccessDeniedException.class,()->evidenceController.prepare("p",null,20,actor));assertThrows(AccessDeniedException.class,()->evidenceController.excerpt("p",new ClinicalNoteEvidenceController.ExcerptRequest(),actor));}
+   // QUALITY matrix: clinical notes are doctor/nurse only.
+   var quality=role("ROLE_QUALITY");assertThrows(AccessDeniedException.class,()->controller.list("p",0,20,quality));assertThrows(AccessDeniedException.class,()->controller.read("p","note",quality));
+   for(String name:new String[]{"ROLE_NURSE"}){var actor=role(name);assertNotNull(controller.list("p",0,20,actor));assertThrows(AccessDeniedException.class,()->controller.sync("p",actor));assertThrows(AccessDeniedException.class,()->reviewController.draft("p",null,actor));assertThrows(AccessDeniedException.class,()->evidenceController.prepare("p",null,20,actor));assertThrows(AccessDeniedException.class,()->evidenceController.excerpt("p",new ClinicalNoteEvidenceController.ExcerptRequest(),actor));}
    var doctor=role("ROLE_DOCTOR");assertNotNull(controller.read("p","note",doctor));assertNotNull(controller.sync("p",doctor));verify(service).sync("p","reviewer");assertNotNull(evidenceController.prepare("p",null,20,doctor));verify(evidence).prepare("p",null,20,"reviewer");
  }}
 }

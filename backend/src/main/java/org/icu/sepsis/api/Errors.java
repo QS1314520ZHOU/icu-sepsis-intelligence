@@ -38,12 +38,11 @@ public class Errors {
   @ExceptionHandler(DataAccessException.class)
   public ResponseEntity<?> db(Exception e) {
     org.slf4j.LoggerFactory.getLogger(Errors.class)
+        // No exception message: driver messages can embed patient ids / key values.
         .error(
-            "DataAccessException type={} msg={} trace={}",
+            "DataAccessException type={} trace={}",
             e.getClass().getName(),
-            e.getMessage(),
-            org.slf4j.MDC.get("traceId"),
-            e);
+            org.slf4j.MDC.get("traceId"));
     return ResponseEntity.status(503)
         .body(new Envelope<>("DATA_SOURCE_UNAVAILABLE", "数据库暂不可用，操作未确认成功", null));
   }
@@ -51,6 +50,37 @@ public class Errors {
   @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
   public ResponseEntity<?> forbidden(Exception e) {
     return ResponseEntity.status(403).body(new Envelope<>("FORBIDDEN", "无权执行此操作", null));
+  }
+
+  @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+  public ResponseEntity<?> unauthenticated(Exception e) {
+    return ResponseEntity.status(401).body(new Envelope<>("UNAUTHORIZED", "请登录", null));
+  }
+
+  /** Unknown routes still return the unified Envelope (never the default error page). */
+  @ExceptionHandler(org.springframework.web.servlet.NoHandlerFoundException.class)
+  public ResponseEntity<?> notFound(Exception e) {
+    return ResponseEntity.status(404).body(new Envelope<>("NOT_FOUND", "记录不存在", null));
+  }
+
+  @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+  public ResponseEntity<?> methodNotAllowed(
+      org.springframework.web.HttpRequestMethodNotSupportedException e) {
+    org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+    if (e.getSupportedHttpMethods() != null) headers.setAllow(e.getSupportedHttpMethods());
+    return new ResponseEntity<>(
+        new Envelope<>("METHOD_NOT_ALLOWED", "请求方法不允许", null), headers, 405);
+  }
+
+  @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+  public ResponseEntity<?> mediaType(Exception e) {
+    return ResponseEntity.status(415)
+        .body(new Envelope<>("UNSUPPORTED_MEDIA_TYPE", "不支持的请求内容类型", null));
+  }
+
+  @ExceptionHandler(org.springframework.web.HttpMediaTypeNotAcceptableException.class)
+  public ResponseEntity<?> notAcceptable(Exception e) {
+    return ResponseEntity.status(406).body(new Envelope<>("NOT_ACCEPTABLE", "不支持的响应类型", null));
   }
 
   @ExceptionHandler(Exception.class)

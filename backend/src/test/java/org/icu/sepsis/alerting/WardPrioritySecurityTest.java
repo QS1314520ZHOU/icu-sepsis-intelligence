@@ -17,7 +17,9 @@ class WardPrioritySecurityTest {
     context.register(Security.class,WardPriorityController.class);context.refresh();WardPriorityController controller=context.getBean(WardPriorityController.class);
     role("ROLE_VIEWER");assertThrows(AccessDeniedException.class,controller::priority);assertThrows(AccessDeniedException.class,()->controller.reviews(7));verifyNoInteractions(queue,stats);
     role("ROLE_NURSE");assertNotNull(controller.priority());assertThrows(AccessDeniedException.class,()->controller.reviews(7));verifyNoInteractions(stats);
-    for(String role:new String[]{"ROLE_DOCTOR","ROLE_QUALITY"}){role(role);assertNotNull(controller.priority());assertNotNull(controller.reviews(7));}
-    verify(queue,times(3)).snapshot();verify(stats,times(2)).report(7);
+    role("ROLE_DOCTOR");assertNotNull(controller.priority());assertNotNull(controller.reviews(7));
+    // QUALITY matrix: feedback statistics yes, patient queue no.
+    role("ROLE_QUALITY");assertThrows(AccessDeniedException.class,controller::priority);assertNotNull(controller.reviews(7));
+    verify(queue,times(2)).snapshot();verify(stats,times(2)).report(7);
   }}
 }

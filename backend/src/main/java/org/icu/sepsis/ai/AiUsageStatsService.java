@@ -9,9 +9,9 @@ public class AiUsageStatsService {
  private final Store store;private final Clock clock;
  public AiUsageStatsService(Store store,Clock clock){this.store=store;this.clock=clock;}
  public Map<String,Object> report(int days){int count=Math.max(1,Math.min(31,days));Instant to=clock.instant(),from=to.minus(Duration.ofDays(count));
-  Query query=Query.query(store.departmentScope().and("createdAt").gte(from).lte(to));
+  Query query=Query.query(store.departmentScope().and("createdAt").gte(from).lte(to)).limit(5001);
   query.fields().include("id").include("patientId").include("encounterId").include("status").include("createdAt").include("feedback.verdict").include("feedback.at").include("feedback.reviewSeconds").include("feedback.durationBasis");
-  Map<String,Object> out=aggregate(store.db.find(query,AiInteraction.class),to);out.put("from",from);out.put("to",to);out.put("days",count);return out;
+  List<AiInteraction> rows=store.db.find(query,AiInteraction.class);boolean truncated=rows.size()>5000;if(truncated)rows=rows.subList(0,5000);Map<String,Object> out=aggregate(rows,to);out.put("from",from);out.put("to",to);out.put("days",count);out.put("truncated",truncated);out.put("limit",5000);return out;
  }
  static Instant instant(Object raw){try{return raw instanceof Instant?(Instant)raw:raw instanceof Date?((Date)raw).toInstant():raw instanceof String?Instant.parse((String)raw):null;}catch(DateTimeException e){return null;}}
  public static Map<String,Object> aggregate(List<AiInteraction> records,Instant asOf){

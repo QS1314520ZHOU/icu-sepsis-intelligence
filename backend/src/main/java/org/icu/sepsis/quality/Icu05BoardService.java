@@ -33,22 +33,49 @@ public class Icu05BoardService {
   public Icu05BoardService(Store store, Icu05Service icu05) { this(store, icu05, Clock.systemUTC()); }
   Icu05BoardService(Store store, Icu05Service icu05, Clock clock) { this.store = store; this.icu05 = icu05; this.clock = clock; }
 
+  static final int BOARD_LIMIT = 500;
+
   public Map<String, Object> board(int days) {
     int d = Math.max(1, Math.min(31, days));
     Instant now = clock.instant(), from = now.minus(Duration.ofDays(d));
     Query q = Query.query(store.departmentScope().and("admittedAt").gte(from).lte(now))
-        .with(Sort.by(Sort.Direction.DESC, "admittedAt", "id"));
-    List<Patient> ps = store.db.find(q, Patient.class);
+        .with(Sort.by(Sort.Direction.DESC, "admittedAt", "id"))
+        .limit(BOARD_LIMIT + 1);
+    List<Patient> found = store.db.find(q, Patient.class);
+    boolean truncated = found.size() > BOARD_LIMIT;
+    List<Patient> ps = truncated ? found.subList(0, BOARD_LIMIT) : found;
+    // Bounded parallelism (4 workers) with the caller's security context propagated, since
+    // evaluation reads scope from the grant. Order is preserved for stable aggregation.
+    org.springframework.security.core.context.SecurityContext security =
+        org.springframework.security.core.context.SecurityContextHolder.getContext();
+    java.util.concurrent.ExecutorService pool =
+        java.util.concurrent.Executors.newFixedThreadPool(4);
     List<Case> cases = new ArrayList<>();
     int failed = 0;
-    for (Patient p : ps) {
-      try { cases.add(new Case(p, cached(p, now))); }
-      catch (RuntimeException e) { failed++; log.debug("icu05 board {}", p.id, e); }
+    try {
+      List<java.util.concurrent.Future<Case>> futures = new ArrayList<>();
+      for (Patient p : ps)
+        futures.add(
+            pool.submit(
+                () -> {
+                  org.springframework.security.core.context.SecurityContextHolder.setContext(security);
+                  try {
+                    return new Case(p, cached(p, now));
+                  } finally {
+                    org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                  }
+                }));
+      for (java.util.concurrent.Future<Case> f : futures) {
+        try { cases.add(f.get()); }
+        catch (Exception e) { failed++; log.debug("icu05 board case failed: {}", e.getClass().getSimpleName()); }
+      }
+    } finally {
+      pool.shutdownNow();
     }
     Map<String, Object> out = aggregate(cases, now);
     out.put("from", from); out.put("to", now); out.put("days", d); out.put("readFailed", failed);
-    out.put("truncated", false); out.put("matched", ps.size());
-    out.put("complete", failed == 0 && ((Number)out.get("sourceIncomplete")).intValue() == 0);
+    out.put("truncated", truncated); out.put("matched", ps.size()); out.put("limit", BOARD_LIMIT);
+    out.put("complete", !truncated && failed == 0 && ((Number)out.get("sourceIncomplete")).intValue() == 0);
     out.put("denominatorComplete", out.get("complete"));
     out.put("scope", "按入科时间、当前宿主科室权限范围筛选；不代表医院源库已完整同步");
     return out;
@@ -63,12 +90,39 @@ public class Icu05BoardService {
   }
 
   private Map<String, Object> cached(Patient p, Instant now) {
-    Cached c = cache.get(p.id + ":" + p.encounterId + ":" + Icu05Rules.RULE_VERSION);
-    if (c != null && Duration.between(c.at, now).compareTo(CACHE) < 0) return c.result;
+    String key = p.id + ":" + p.encounterId + ":" + Icu05Rules.RULE_VERSION;
+    Cached c = cache.get(key);
+    // Callers receive a deep copy: mutating a returned board/case map must not poison the cache.
+    if (c != null && Duration.between(c.at, now).compareTo(CACHE) < 0) return deepCopy(c.result);
     Map<String, Object> r = icu05.evaluate(p, now);
-    cache.put(p.id + ":" + p.encounterId + ":" + Icu05Rules.RULE_VERSION, new Cached(now, r));
+    cache.put(key, new Cached(now, deepCopy(r)));
+    if (cache.size() > 2000)
+      cache.entrySet().removeIf(e -> Duration.between(e.getValue().at, now).compareTo(CACHE) >= 0);
     if (cache.size() > 2000) cache.clear();
     return r;
+  }
+
+  @SuppressWarnings("unchecked")
+  public static Map<String, Object> deepCopy(Map<String, Object> in) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    in.forEach((k, v) -> out.put(k, copyValue(v)));
+    return out;
+  }
+
+  private static Object copyValue(Object v) {
+    if (v instanceof Map) return deepCopy((Map<String, Object>) v);
+    if (v instanceof Collection) {
+      List<Object> out = new ArrayList<>();
+      for (Object item : (Collection<?>) v) out.add(copyValue(item));
+      return out;
+    }
+    if (v instanceof Object[]) {
+      Object[] arr = (Object[]) v;
+      Object[] out = new Object[arr.length];
+      for (int i = 0; i < arr.length; i++) out[i] = copyValue(arr[i]);
+      return out;
+    }
+    return v; // strings/numbers/instants/booleans are immutable
   }
 
   static final class Case { final Patient p; final Map<String, Object> r; Case(Patient p, Map<String, Object> r) { this.p = p; this.r = r; } }

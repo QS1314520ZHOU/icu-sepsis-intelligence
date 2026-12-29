@@ -113,6 +113,8 @@ public final class Domain {
   @Document("sepsis_audit_log")
   public static class Audit extends Base {
     public String entityType, entityId, action, actor, reason, traceId;
+    /** Audit attribution: role(s) and channel (basic/host-ticket/host-unverified/demo-embed/system). */
+    public String actorRole, authSource;
   }
 
   @Document("sepsis_command")

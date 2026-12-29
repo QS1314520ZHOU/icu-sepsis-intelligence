@@ -8,6 +8,7 @@ import org.icu.sepsis.api.Views;
 import org.icu.sepsis.application.Store;
 import org.icu.sepsis.domain.Domain.Patient;
 import org.icu.sepsis.embed.HostGrantRegistry;
+import org.icu.sepsis.embed.HostTicketVerifier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -27,25 +28,42 @@ public class HostContextService {
   private final ObjectProvider<SmartCareSourceReader> reader;
   private final boolean smartcareMode;
   private final String defaultDepartment;
+  private final HostTicketVerifier tickets;
 
   public HostContextService(
       Store store,
       HostGrantRegistry grants,
       ObjectProvider<SmartCareSourceReader> reader,
       @Value("${app.source.mode:demo}") String mode,
-      @Value("${app.department}") String department) {
+      @Value("${app.department}") String department,
+      HostTicketVerifier tickets) {
     this.store = store;
     this.grants = grants;
     this.reader = reader;
     this.smartcareMode = "smartcare".equalsIgnoreCase(mode);
     this.defaultDepartment = department;
+    this.tickets = tickets;
   }
 
-  public Map<String, Object> apply(String parentOrigin, String hostPatientId, String hostRole) {
+  public Map<String, Object> apply(
+      String parentOrigin, String hostPatientId, String accountHint, String hostTicket) {
+    // P0: role/subject come from a verified host ticket, never from the request account field.
+    // Without a configured secret, doctor/quality issuance is refused (demo excepted) and the
+    // fallback nurse grant is patient-scoped only.
+    HostTicketVerifier.Verified verified =
+        tickets.resolve(hostTicket, accountHint, hostPatientId, parentOrigin);
     SmartCareSourceReader source = requireSource();
     Patient loaded = source.loadPatient(hostPatientId);
+    if (verified.department != null
+        && loaded.department != null
+        && !verified.department.equals(loaded.department))
+      throw new ApiException(
+          HttpStatus.FORBIDDEN, "HOST_TICKET_DEPARTMENT_MISMATCH", "宿主票据科室与患者科室不一致");
     Patient local = upsertLocal(loaded);
-    Map<String, Object> session = grants.issue(parentOrigin, local, hostRole);
+    boolean departmentRead = verified.verified || tickets.demo();
+    Map<String, Object> session =
+        grants.issue(
+            parentOrigin, local, verified.role, verified.subject, verified.verified, departmentRead);
     Map<String, Object> payload = new LinkedHashMap<>(Views.patient(local));
     payload.put("hisPid", source.hisPidOf(hostPatientId));
     payload.put("sourceMode", "smartcare");

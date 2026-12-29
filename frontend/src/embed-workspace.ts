@@ -225,12 +225,15 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
 
   async start() {
     try {
+      // Server never enumerates configured origins; it only confirms our own parent origin.
       const c = (
         await firstValueFrom(
-          this.http.get<Envelope<{ allowedParentOrigins: string[] }>>('/embed-api/config'),
+          this.http.get<Envelope<{ parentOriginAllowed: boolean }>>(
+            '/embed-api/config?parentOrigin=' + encodeURIComponent(this.parentOrigin),
+          ),
         )
       ).data;
-      this.origins = c.allowedParentOrigins || [];
+      this.origins = c.parentOriginAllowed ? [this.parentOrigin] : [];
     } catch {
       this.origins = [];
     }
@@ -317,7 +320,7 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
     await this.applySecureContext(event, m);
   }
 
-  private async applySmartCare(event: MessageEvent, msg: { patient?: SmartCarePatient | null; account?: unknown }) {
+  private async applySmartCare(event: MessageEvent, msg: { patient?: SmartCarePatient | null; account?: unknown; token?: unknown }) {
     this.applyViewAs(msg.account);
     const hostPatient = msg.patient || {};
     const patientId = String(hostPatient.id || '').trim();
@@ -356,7 +359,13 @@ export class EmbedWorkspace implements OnInit, OnDestroy {
         await firstValueFrom(
           this.http.post<Envelope<HostPatientSession>>(
             '/embed-api/host-context?parentOrigin=' + encodeURIComponent(event.origin),
-            { patientId, account: hostAccountRole(msg.account) || 'nurse' },
+            {
+              patientId,
+              // Account is only a layout hint; the server derives role from the signed host
+              // ticket (token) when configured and refuses doctor/quality without one.
+              account: hostAccountRole(msg.account) || 'nurse',
+              token: typeof msg.token === 'string' ? msg.token : undefined,
+            },
           ),
         )
       ).data;

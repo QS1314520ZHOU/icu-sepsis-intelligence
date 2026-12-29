@@ -193,8 +193,9 @@ public class ScreeningAlertService {
     if (!enabled) return;
     long started = System.nanoTime();
     Instant now = clock.instant();
+    int candidateLimit = Math.max(1, Math.min(500, Math.max(maxPatients * 2, maxPatients)));
     Query q = Query.query(Criteria.where("admittedAt").gte(now.minus(Duration.ofDays(scanDays))))
-        .with(Sort.by(Sort.Direction.DESC, "admittedAt")).limit(500);
+        .with(Sort.by(Sort.Direction.DESC, "admittedAt")).limit(candidateLimit);
     List<Patient> candidates = store.db.find(q, Patient.class);
     List<Patient> ward = filterInWard(candidates);
     if (ward.size() > maxPatients) ward = ward.subList(0, maxPatients);
@@ -204,13 +205,13 @@ public class ScreeningAlertService {
       alive.add(p.id);
       List<Hit> hits = new ArrayList<>();
       Map<String, Object> review = null;
-      try { review = sepsis.assess(p, now); hits.addAll(fromReview(review)); } catch (RuntimeException e) { log.debug("screen review {}", p.id, e); }
+      try { review = sepsis.assess(p, now); hits.addAll(fromReview(review)); } catch (RuntimeException e) { log.debug("screen review {}", org.icu.sepsis.api.LogMask.id(p.id), e); }
       String fp = fingerprint(review);
       Instant full = lastFullEval.get(p.id);
       boolean fresh = full != null && full.isAfter(now.minus(Duration.ofMinutes(fullEvalMinutes)));
       if (skipUnchanged && fresh && fp != null && fp.equals(lastFingerprint.get(p.id))) { skipped++; continue; }
       boolean icu05Due = p.admittedAt == null || p.admittedAt.isAfter(now.minus(Duration.ofDays(icu05ScanDays)));
-      if (icu05Due) try { hits.addAll(fromIcu05(icu05.evaluate(p, now))); } catch (RuntimeException e) { log.debug("screen icu05 {}", p.id, e); }
+      if (icu05Due) try { hits.addAll(fromIcu05(icu05.evaluate(p, now))); } catch (RuntimeException e) { log.debug("screen icu05 {}", org.icu.sepsis.api.LogMask.id(p.id), e); }
       evaluated++;
       n += raise(p, hits);
       if (fp != null) lastFingerprint.put(p.id, fp);
@@ -236,7 +237,7 @@ public class ScreeningAlertService {
       for (Patient p : candidates) if (admitted.contains(p.id)) out.add(p);
       return out;
     } catch (RuntimeException e) {
-      log.warn("in-ward filter failed, scanning all candidates: {}", e.toString());
+      log.warn("in-ward filter failed, scanning all candidates: {}", e.getClass().getSimpleName());
       return new ArrayList<>(candidates);
     }
   }
@@ -266,8 +267,14 @@ public class ScreeningAlertService {
       Instant now = clock.instant();
       for (Hit h : byKind.values()) {
         Criteria same = Criteria.where("patientId").is(p.id).and("encounterId").is(p.encounterId).and("kind").is(h.kind);
-        Alert open = store.db.findOne(Query.query(Criteria.where("status").in(OPEN).andOperator(same)), Alert.class);
-        if (open != null) {
+        // Unique partial index on activeKey is the cross-instance guard against duplicate
+        // open alerts for the same patient/encounter/kind (synchronized only covers one JVM).
+        String activeKey = "screen:" + p.department + ":" + p.id + ":" + p.encounterId + ":" + h.kind;
+        Alert open = store.db.findOne(Query.query(Criteria.where("activeKey").is(activeKey)), Alert.class);
+        if (open == null)
+          open = store.db.findOne(Query.query(Criteria.where("status").in(OPEN).andOperator(same)), Alert.class);
+        if (open != null && OPEN.contains(open.status)) {
+          if (open.activeKey == null) open.activeKey = activeKey; // backfill legacy open rows
           boolean changed=changed(open,h);
           open.lastSeenAt = now;
           if(changed){open.needsReReview=true;open.evidenceChangedAt=now;open.latestTrigger=h.reason;open.evidenceFingerprint=h.evidenceFingerprint;}
@@ -284,12 +291,17 @@ public class ScreeningAlertService {
         }
         Alert a = new Alert();
         store.init(a, p, now);
+        a.activeKey = activeKey;
         a.kind = h.kind; a.source = h.source; a.severity = h.severity; a.status = "pending";
         a.ruleVersion = RULE_VERSION; a.reason = h.reason; a.trigger = h.reason; a.lastSeenAt = now;
         a.patientLabel = p.label; a.bed = p.bed; a.evidenceFingerprint=h.evidenceFingerprint;
         a.latestTrigger=h.reason; a.reviewChainId=last==null?a.id:(last.reviewChainId==null?last.id:last.reviewChainId);
         if(last!=null){a.previousAlertId=last.id;a.needsReReview=changed(last,h);if(a.needsReReview)a.evidenceChangedAt=now;}
-        store.db.insert(a);
+        try {
+          store.db.insert(a);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+          continue; // another instance won the race; its alert is the open one
+        }
         store.recordSystem(a, p, "alert", "created", "system", h.reason, now);
         created++;
         // AI explanation is on demand by default; explicit configuration enables background generation.
@@ -299,7 +311,7 @@ public class ScreeningAlertService {
         } catch (RuntimeException ignored) { }
       }
     } catch (RuntimeException e) {
-      log.warn("screening alert for {} failed: {}", p.id, e.toString());
+      log.warn("screening alert for {} failed: {}", org.icu.sepsis.api.LogMask.id(p.id), e.getClass().getSimpleName());
     }
     return created;
   }

@@ -46,6 +46,14 @@
 
 概览移除大横幅与独立体征大卡片，流程默认折叠为单行，体征改为连续监测栏。前端79项、合成浏览器54场景通过。见 [首屏整理记录](docs/43-compact-monitoring-overview.md)。
 
+## 安全审计整改（宿主授权 / 只读源 / 角色矩阵）
+
+- **宿主票据（P0 失败关闭）**：配置 `HOST_TICKET_SECRET`（≥32 位）后，`POST /embed-api/host-context` 必须携带宿主服务端 HMAC-SHA256 签发的票据 `base64url(payload).base64url(sig)`，payload 含 `patientId/role/sub/origin/exp`（有效期 ≤1h）；角色与账号只认票据，请求 `account` 仅为布局提示。未配置密钥且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse（无科室批量读）。接口限流 60 次/分钟/IP+origin，授权注册表按 origin 限容且同患者重发替换旧令牌；`/embed-api/config` 不再枚举允许的 origin，只回答调用方自己的 origin 是否允许；`/embed-api/revoke` 同时撤销宿主令牌。
+- **源库只读强制**：SmartCare/DataCenter 模板为写拦截包装（模板方法与 `getCollection/getDb` 代理均拒绝写），启动校验两库库名且互不相同，并校验源账号无写权限（`connectionStatus` 权限核查）；免密源默认拒绝启动，隔离内网评估后才可设 `SOURCE_ALLOW_NO_AUTH=true`。业务写仍只进 `icu_sepsis_*`。
+- **GET 副作用**：`sepsis-assessment` / `icu05-bundle` 对 DOCTOR/NURSE 可能创建/更新筛查预警（activeKey 唯一防重）；QUALITY 读取不触发写，响应带 `alertWriteSkipped`。
+- **QUALITY 矩阵**：仅质控汇总/board/报告、ICU-05 覆盖与病例复核、预警/任务只读、AI 用量汇总；患者名单、临床数据/趋势、病程、科室筛查、AI 交互明细、知识检索为医生/护士面。越权记录统一 404（不泄露存在性），源库故障返回 503 不吞成 404。
+- **CSRF**：无状态 Basic/Bearer API 不用会话 CSRF token；状态变更请求做 Origin/Sec-Fetch-Site 门控（同源或已配置宿主 origin），无 CORS。审计记录含 actor、角色与认证通道（basic/host-ticket/host-unverified/demo-embed/system）；日志中用户名/patientId 脱敏为短指纹。
+
 ## 宿主蓝白主题（2026-11-07）
 
 按用户参考截图统一为蓝白主题，替代上一版深蓝及蓝绿色。前端79项、合成浏览器54场景通过，详见 [主题调整记录](docs/42-host-blue-white-theme.md)。
@@ -113,7 +121,7 @@
 ## 0.3 iframe 嵌入入口（历史说明）
 - 正式嵌入路由 `/embed?parentOrigin=...`：不显示独立顶栏、侧栏、患者列表或登录表单；只保留当前患者核对条和四个局部页签。
 - **真实宿主协议（2026-10）**：兼容科室概览 v3 `SmartCareReady` / `SmartCare` / `select-patient` / `SmartCareNavigate`；前端见 `frontend/src/smartcare-protocol.ts`，后端绑定 `POST /embed-api/host-context`。
-- **真实源库只读接入**：`CLINICAL_SOURCE_MODE=smartcare` 时，患者与生命体征/乳酸等从 `192.168.31.185:27017` 的 SmartCare / DataCenter 读取；业务写入仍强制落在独立 `icu_sepsis_*` 库，禁止写医院源库。
+- **真实源库只读接入**：`CLINICAL_SOURCE_MODE=smartcare` 时，患者与生命体征/乳酸等从 `<SMARTCARE_HOST>:27017` 的 SmartCare / DataCenter 读取；业务写入仍强制落在独立 `icu_sepsis_*` 库，禁止写医院源库。
 - 启动后打开 `http://127.0.0.1:8080/host-demo.html` 查看唯一宿主患者列表 + 跨来源 iframe 的完整模拟联调。登录只在宿主演示页发生；账号和随机密码仍见本机 .runtime/demo.env，不会通过消息转交。
 - 严格校验 parent source / origin / channel；后端验证45秒一次性票据，返回10分钟患者+住院范围令牌。防重放、切换撤销、角色和越权都有回归测试。
 - 正在写入或有未保存复核草稿时拒绝切换；宿主在应用成功 ACK 后才改变选中态；旧请求不能覆盖新患者。
@@ -136,7 +144,7 @@
 - `docs/05-verification.md`：实际构建、测试和已知问题。
 - `docs/08-iframe-integration.md`：iframe布局、postMessage、CSP、票据与宿主职责。
 - `docs/06-production-integration.md`：真实系统接入前提、权限和部署约束。
-- `docs/openapi.json`：从运行中的应用导出的实际 OpenAPI。
+- `docs/openapi.json`：历史快照，可能已过期（接口以当前代码与运行中应用的 `/v3/api-docs` 为准，重新导出后覆盖此文件）。
 - `docs/screenshots/`：实际浏览器验收截图，不是静态原型。
 - `backend/`、`frontend/`、`tests/`、`scripts/`：源码与可复现命令。
 - `release/sepsis-intelligence-0.3.0.jar`（完整交付包中）：已嵌入 Angular 静态资源的可执行 jar。

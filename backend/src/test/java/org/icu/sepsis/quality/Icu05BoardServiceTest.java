@@ -107,7 +107,7 @@ class Icu05BoardServiceTest {
     assertEquals(false,r.get("truncated")); assertEquals(false,r.get("complete")); assertEquals(1,r.get("readFailed"));
     org.mockito.ArgumentCaptor<org.springframework.data.mongodb.core.query.Query> query = org.mockito.ArgumentCaptor.forClass(org.springframework.data.mongodb.core.query.Query.class);
     org.mockito.Mockito.verify(db).find(query.capture(),org.mockito.ArgumentMatchers.eq(Patient.class));
-    assertEquals(0,query.getValue().getLimit(),"query must not silently cap cases");
+    assertEquals(501,query.getValue().getLimit(),"board caps at 500+1 and reports truncated instead of silently capping");
     assertEquals("ICU",query.getValue().getQueryObject().get("department"));
   }
   @Test void springCanInstantiate() {

@@ -23,6 +23,8 @@ public class QueryService {
 
   public <T> Map<String, Object> page(
       Criteria c, Class<T> type, int page, int size, Function<T, Map<String, Object>> view) {
+    page = Math.max(0, Math.min(page, 1000));
+    size = Math.max(1, Math.min(size, 100));
     long count = s.db.count(Query.query(c), type);
     List<T> rows =
         s.db.find(
@@ -94,17 +96,18 @@ public class QueryService {
 
   public Map<String, Object> overview() {
     Instant from = Instant.now().minus(Duration.ofHours(24));
+    // Department aggregates use the department scope uniformly (not a patient-scoped grant).
     return Views.map(
         "patientCount",
-        s.db.count(Query.query(s.scope()), Patient.class),
+        s.db.count(Query.query(s.departmentScope()), Patient.class),
         "pendingAlerts",
-        s.db.count(Query.query(s.scope().and("status").is("pending")), Alert.class),
+        s.db.count(Query.query(s.departmentScope().and("status").is("pending")), Alert.class),
         "openTasks",
-        s.db.count(Query.query(tasks("open", null, null)), Task.class),
+        s.db.count(Query.query(s.departmentScope().and("evidenceId").is(null).and("applicability").nin("not_applicable", "contraindicated")), Task.class),
         "incompleteAssessments24h",
         s.db.count(
             Query.query(
-                s.scope().and("createdAt").gte(from).and("dataQualityStatus").is("incomplete")),
+                s.departmentScope().and("createdAt").gte(from).and("dataQualityStatus").is("incomplete")),
             Assessment.class),
         "updatedAt",
         Instant.now(),
@@ -116,7 +119,7 @@ public class QueryService {
     var reader=patientSource==null?null:patientSource.getIfAvailable();
     if(reader!=null){
       var grant=org.icu.sepsis.embed.EmbedAccess.current();
-      if(grant!=null&&grant.patientId!=null){try{var patient=reader.loadPatientForDept(grant.patientId,grant.department==null?s.department:grant.department);if(search!=null&&!search.isBlank()&&!Objects.toString(patient.label,"").toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))&&!Objects.toString(patient.bed,"").toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))return Views.map("items",List.of(),"total",0,"page",p,"size",z);return Views.map("items",p==0?List.of(patientWorkspace(patient)):List.of(),"total",p==0?1:0,"page",p,"size",z);}catch(RuntimeException denied){return Views.map("items",List.of(),"total",0,"page",p,"size",z);}}
+      if(grant!=null&&grant.patientId!=null){try{var patient=reader.loadPatientForDept(grant.patientId,grant.department==null?s.department:grant.department);if(search!=null&&!search.isBlank()&&!Objects.toString(patient.label,"").toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))&&!Objects.toString(patient.bed,"").toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))return Views.map("items",List.of(),"total",0,"page",p,"size",z);return Views.map("items",p==0?List.of(patientWorkspace(patient)):List.of(),"total",p==0?1:0,"page",p,"size",z);}catch(org.icu.sepsis.api.ApiException denied){if(denied.status==org.springframework.http.HttpStatus.NOT_FOUND)return Views.map("items",List.of(),"total",0,"page",p,"size",z);throw denied;}catch(RuntimeException e){throw new org.icu.sepsis.api.ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"SOURCE_UNAVAILABLE","患者来源暂不可用");}}
       String dept=grant!=null&&grant.department!=null?grant.department:s.department;
       var roster=reader.listByDept(dept,p,z,search);
       var items=new ArrayList<Map<String,Object>>();
@@ -225,7 +228,7 @@ public class QueryService {
   }
 
   private long count(Instant f, Instant t, String category, String execution) {
-    Criteria c = s.scope().and("triggerTime").gte(f).lt(t);
+    Criteria c = s.departmentScope().and("triggerTime").gte(f).lt(t);
     if ("den".equals(category))
       c.and("clinicalReviewStatus")
           .is("confirmed")

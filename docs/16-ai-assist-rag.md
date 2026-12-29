@@ -31,7 +31,7 @@
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `AI_ENABLED` | false | 总开关 |
-| `AI_BASE_URL` | — | 例：`https://192.168.242.50` |
+| `AI_BASE_URL` | — | 例：`https://<AI_GATEWAY_HOST>` |
 | `AI_API_KEY` | — | Bearer 密钥；只从环境变量读取，状态接口不返回 |
 | `AI_MODEL_FAST` / `AI_MODEL_REASONING` | — | 例：`deepseek v4 flash 0731` / `qwen 3.8 next`（哪个是推理模型请以 probe 结果为准） |
 | `AI_MODEL_EMBEDDING` | — | 可选；不配则只用 BM25 |
@@ -72,8 +72,8 @@
 
 1. 网关探测（不涉及患者数据）：
    ```bash
-   curl -sk https://192.168.242.50/v1/models -H "Authorization: Bearer $AI_API_KEY"
-   curl -sk https://192.168.242.50/v1/chat/completions -H "Authorization: Bearer $AI_API_KEY" -H 'Content-Type: application/json' \
+   curl -sk https://<AI_GATEWAY_HOST>/v1/models -H "Authorization: Bearer $AI_API_KEY"
+   curl -sk https://<AI_GATEWAY_HOST>/v1/chat/completions -H "Authorization: Bearer $AI_API_KEY" -H 'Content-Type: application/json' \
      -d '{"model":"deepseek v4 flash 0731","messages":[{"role":"user","content":"只输出 JSON：{\"ok\":true}"}],"response_format":{"type":"json_object"},"max_tokens":50}'
    ```
    两个模型各跑几次，记录：是否可用、耗时、是否支持 `response_format`、返回里是否有 `<think>` 或 `reasoning_content`（据此判断哪个是推理模型）。`-k` 只用于探测；正式配置用 `AI_TLS_CA_FILE`。

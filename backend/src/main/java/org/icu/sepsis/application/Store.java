@@ -42,29 +42,42 @@ public class Store {
   /** Department-wide criteria, ignoring a patient-level embed grant (ward list views). */
   public Criteria departmentScope() {
     org.icu.sepsis.embed.EmbedAccess.Grant g = org.icu.sepsis.embed.EmbedAccess.current();
-    if (g != null && g.patientId != null && !g.departmentReadAllowed)
-      throw new ApiException(HttpStatus.FORBIDDEN, "DEPARTMENT_SCOPE_DENIED", "当前嵌入授权仅限当前患者");
-    return Criteria.where("department").is(g != null && g.department != null ? g.department : department);
+    if (g != null) {
+      // A grant never falls back to the configured department: no department claim, no batch.
+      if (g.department == null || g.department.isBlank())
+        throw new ApiException(HttpStatus.FORBIDDEN, "DEPARTMENT_SCOPE_DENIED", "当前授权没有科室范围");
+      if (g.patientId != null && !g.departmentReadAllowed)
+        throw new ApiException(HttpStatus.FORBIDDEN, "DEPARTMENT_SCOPE_DENIED", "当前嵌入授权仅限当前患者");
+      return Criteria.where("department").is(g.department);
+    }
+    return Criteria.where("department").is(department);
   }
 
   public Patient patient(String id) {
     Patient p = db.findById(id, Patient.class);
-    if(p==null&&patientSource!=null){var reader=patientSource.getIfAvailable();if(reader!=null){var grant=org.icu.sepsis.embed.EmbedAccess.current();String dept=grant!=null&&grant.department!=null?grant.department:department;try{p=reader.loadPatientForDept(id,dept);}catch(org.icu.sepsis.api.ApiException ignored){throw ignored;}catch(RuntimeException ignored){p=null;}}}
+    if(p==null&&patientSource!=null){var reader=patientSource.getIfAvailable();if(reader!=null){var grant=org.icu.sepsis.embed.EmbedAccess.current();String dept=grant!=null&&grant.department!=null?grant.department:department;try{p=reader.loadPatientForDept(id,dept);}catch(org.icu.sepsis.api.ApiException e){throw e;}catch(RuntimeException e){throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"SOURCE_UNAVAILABLE","患者来源暂不可用，未确认患者不存在");}}}
     if (p == null) throw ApiException.notFound();
     authorize(p);
     return p;
   }
 
+  /**
+   * Scope check. Out-of-scope records are indistinguishable from missing ones (404), so a
+   * caller cannot probe whether another department's / patient's record exists.
+   */
   public void authorize(Base b) {
+    if (b == null) throw ApiException.notFound();
     org.icu.sepsis.embed.EmbedAccess.Grant g = org.icu.sepsis.embed.EmbedAccess.current();
     if (g != null) {
+      if (g.department == null || !g.department.equals(b.department))
+        throw ApiException.notFound();
       if (g.patientId != null
-          && (!g.patientId.equals(b.patientId) || !g.encounterId.equals(b.encounterId)))
-        throw new ApiException(HttpStatus.FORBIDDEN, "PATIENT_SCOPE_DENIED", "嵌入授权不包含此患者住院上下文");
+          && (!g.patientId.equals(b.patientId)
+              || !java.util.Objects.equals(g.encounterId, b.encounterId)))
+        throw ApiException.notFound();
       return;
     }
-    if (!department.equals(b.department))
-      throw new ApiException(HttpStatus.FORBIDDEN, "PATIENT_SCOPE_DENIED", "患者不在授权科室范围");
+    if (!department.equals(b.department)) throw ApiException.notFound();
   }
 
   public <T extends Base> T get(String id, Class<T> type) {
@@ -174,7 +187,31 @@ public class Store {
     a.actor = actor;
     a.reason = reason;
     a.traceId = org.slf4j.MDC.get("traceId");
+    attribute(a);
     db.insert(a);
+  }
+
+  /** Actor role + auth source for audit attribution (who, in what role, via which channel). */
+  static void attribute(Audit a) {
+    org.icu.sepsis.embed.EmbedAccess.Grant g = org.icu.sepsis.embed.EmbedAccess.current();
+    org.springframework.security.core.Authentication auth =
+        org.springframework.security.core.context.SecurityContextHolder.getContext()
+            .getAuthentication();
+    if (g != null) {
+      a.authSource = g.authSource != null ? g.authSource : "host-unverified";
+    } else if (auth != null && auth.isAuthenticated()
+        && !"anonymousUser".equals(auth.getName())) {
+      a.authSource = "basic";
+    } else {
+      a.authSource = "system";
+    }
+    if (auth != null && auth.getAuthorities() != null && !auth.getAuthorities().isEmpty())
+      a.actorRole =
+          auth.getAuthorities().stream()
+              .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+              .sorted()
+              .reduce((x, y) -> x + "," + y)
+              .orElse(null);
   }
 
   /** History + audit for system-initiated writes (background sweep has no request grant). */
@@ -188,6 +225,7 @@ public class Store {
     init(a, p, now);
     a.entityType = type; a.entityId = b.id; a.action = action; a.actor = actor; a.reason = reason;
     a.traceId = org.slf4j.MDC.get("traceId");
+    attribute(a);
     db.insert(a);
   }
 

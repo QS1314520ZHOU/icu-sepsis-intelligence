@@ -20,6 +20,8 @@ public class EmbedAccess {
     public String username, patientId, encounterId, department, parentOrigin, channel;
     public Collection<? extends GrantedAuthority> authorities;
     public boolean departmentReadAllowed;
+    public boolean verified;
+    public String authSource; // basic | host-ticket | host-unverified | demo-embed
     public Instant expiresAt;
   }
 
@@ -111,6 +113,11 @@ public class EmbedAccess {
     purge();
     if (codes.size() + tokens.size() >= 1000)
       throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "EMBED_CAPACITY", "演示票据容量已满");
+    long perOrigin =
+        codes.values().stream().filter(t -> origin.equals(t.grant.parentOrigin)).count()
+            + tokens.values().stream().filter(t -> origin.equals(t.parentOrigin)).count();
+    if (perOrigin >= 200)
+      throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "EMBED_CAPACITY", "该宿主来源票据容量已满");
     Grant g = new Grant();
     g.username = a.getName();
     g.authorities = new ArrayList<>(a.getAuthorities());
@@ -119,6 +126,7 @@ public class EmbedAccess {
     g.department = department;
     g.parentOrigin = origin;
     g.channel = channel;
+    g.authSource = "demo-embed";
     Ticket t = new Ticket();
     t.grant = g;
     t.expiresAt = Instant.now().plusSeconds(45);
@@ -132,15 +140,17 @@ public class EmbedAccess {
     Ticket t = code == null ? null : codes.remove(code);
     if (t == null
         || !t.expiresAt.isAfter(Instant.now())
-        || !t.grant.parentOrigin.equals(origin)
-        || !t.grant.channel.equals(channel))
+        || !java.util.Objects.equals(t.grant.parentOrigin, origin)
+        || !java.util.Objects.equals(t.grant.channel, channel))
       throw new ApiException(HttpStatus.UNAUTHORIZED, "EMBED_TICKET_INVALID", "票据无效、过期、已使用或与通道不匹配");
     Grant g = t.grant;
     g.expiresAt = Instant.now().plusSeconds(600);
     tokens
         .entrySet()
         .removeIf(
-            e -> e.getValue().parentOrigin.equals(origin) && e.getValue().channel.equals(channel));
+            e ->
+                java.util.Objects.equals(e.getValue().parentOrigin, origin)
+                    && java.util.Objects.equals(e.getValue().channel, channel));
     String token = randomKey();
     tokens.put(token, g);
     return org.icu.sepsis.api.Views.map(

@@ -10,8 +10,8 @@ public class AlertReviewStatsService {
   private final Store store;private final Clock clock;
   public AlertReviewStatsService(Store store,Clock clock){this.store=store;this.clock=clock;}
   public Map<String,Object> report(int days){int count=Math.max(1,Math.min(31,days));Instant to=clock.instant(),from=to.minus(Duration.ofDays(count));
-    List<Alert> alerts=store.db.find(Query.query(store.departmentScope().and("createdAt").gte(from).lte(to)),Alert.class);
-    Map<String,Object> out=aggregate(alerts);out.put("from",from);out.put("to",to);out.put("days",count);return out;}
+    List<Alert> alerts=store.db.find(Query.query(store.departmentScope().and("createdAt").gte(from).lte(to)).limit(5001),Alert.class);boolean truncated=alerts.size()>5000;if(truncated)alerts=alerts.subList(0,5000);
+    Map<String,Object> out=aggregate(alerts);out.put("from",from);out.put("to",to);out.put("days",count);out.put("truncated",truncated);out.put("limit",5000);return out;}
   public static Map<String,Object> aggregate(List<Alert> alerts){Map<String,Alert> chains=new HashMap<>();Set<String> patients=new HashSet<>();int missing=0;
     Comparator<Alert> latest=Comparator.comparing((Alert a)->a.createdAt,Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(a->Objects.toString(a.id,""));
     for(Alert a:alerts){String patient=Objects.toString(a.patientId,"unknown:"+a.id)+"|"+Objects.toString(a.encounterId,"unknown:"+a.id);patients.add(patient);

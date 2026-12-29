@@ -65,10 +65,13 @@ public class ApiController {
             s.department));
   }
 
+  // QUALITY matrix: aggregates/board/case-review only. Patient roster, clinical data, notes,
+  // department screening and AI interaction detail are doctor/nurse surfaces (see README).
   @GetMapping("/patients")
+  @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
   public Envelope<?> patients(
       @RequestParam(defaultValue = "") @Size(max = 80) String search,
-      @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int page,
+      @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
     return Envelope.ok(q.patients(search, page, size));
   }
@@ -79,6 +82,7 @@ public class ApiController {
   }
 
   @GetMapping({"/patients/{id}/clinical-data", "/patients/{id}/trends"})
+  @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
   public Envelope<?> clinical(
       @PathVariable String id, @RequestParam(defaultValue = "24") @Min(1) @Max(720) int hours) {
     Patient p = s.patient(id);
@@ -129,31 +133,45 @@ public class ApiController {
   @GetMapping("/patients/{id}/risk-assessments")
   public Envelope<?> assessments(
       @PathVariable String id,
-      @RequestParam(defaultValue = "0") @Min(0) int page,
+      @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
     Patient p = s.patient(id);
-    Criteria c = s.scope();
-    if (org.icu.sepsis.embed.EmbedAccess.current() == null) {
-      c.and("patientId").is(p.id).and("encounterId").is(p.encounterId);
-    }
+    // Always filter to this patient/encounter, including department-level grants.
+    Criteria c = s.scope().and("patientId").is(p.id).and("encounterId").is(p.encounterId);
     return Envelope.ok(q.page(c, Assessment.class, page, size, Views::assessment));
   }
 
-  /** Read-only recent-evidence review (schema v2); not a diagnosis or prediction model. */
+  /**
+   * Recent-evidence review (schema v2); not a diagnosis or prediction model. Side effect: for
+   * DOCTOR/NURSE this GET may create/update a screening alert (documented, idempotent by
+   * activeKey). QUALITY reads never trigger writes.
+   */
   @GetMapping("/patients/{id}/sepsis-assessment")
-  public Envelope<?> sepsisAssessment(@PathVariable String id) {
+  public Envelope<?> sepsisAssessment(@PathVariable String id, Authentication a) {
     Patient p = s.patient(id);
     Map<String, Object> review = sepsis.assess(p, Instant.now());
-    screening.onReview(p, review);
+    if (mayTriggerAlerts(a)) screening.onReview(p, review);
+    else review.put("alertWriteSkipped", true);
     return Envelope.ok(review);
   }
 
-  /** ICU-05 septic-shock bundle timeline per the director's rule set; read-only, tri-state, not a diagnosis. */
+  static boolean mayTriggerAlerts(Authentication a) {
+    return a != null
+        && a.getAuthorities().stream()
+            .anyMatch(
+                r -> "ROLE_DOCTOR".equals(r.getAuthority()) || "ROLE_NURSE".equals(r.getAuthority()));
+  }
+
+  /**
+   * ICU-05 bundle timeline; tri-state, not a diagnosis. Same GET side-effect rule as
+   * sepsis-assessment: only DOCTOR/NURSE may trigger screening-alert writes; QUALITY is read-only.
+   */
   @GetMapping("/patients/{id}/icu05-bundle")
-  public Envelope<?> icu05Bundle(@PathVariable String id) {
+  public Envelope<?> icu05Bundle(@PathVariable String id, Authentication a) {
     Patient p = s.patient(id);
     Map<String, Object> bundle = icu05.evaluate(p, Instant.now());
-    screening.onIcu05(p, bundle);
+    if (mayTriggerAlerts(a)) screening.onIcu05(p, bundle);
+    else bundle.put("alertWriteSkipped", true);
     return Envelope.ok(bundle);
   }
 
@@ -166,7 +184,7 @@ public class ApiController {
   public Envelope<?> alerts(
       @RequestParam(required = false) String status,
       @RequestParam(required = false) String scope,
-      @RequestParam(defaultValue = "0") @Min(0) int page,
+      @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
     // scope=department: the whole ward's alerts (read-only list) even inside a patient-scoped iframe.
     Criteria c = "department".equals(scope) ? s.departmentScope() : q.scope();
@@ -197,7 +215,7 @@ public class ApiController {
           Instant from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
           Instant to,
-      @RequestParam(defaultValue = "0") @Min(0) int page,
+      @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
     Criteria c = q.tasks(metric, from, to);
     if (patientId != null) {
@@ -234,7 +252,7 @@ public class ApiController {
 
   @GetMapping("/bundles/tasks/{id}/history")
   public Envelope<?> taskHistory(
-      @PathVariable String id, @RequestParam(defaultValue = "0") @Min(0) int page) {
+      @PathVariable String id, @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page) {
     s.get(id, Task.class);
     return Envelope.ok(
         q.page(
@@ -247,7 +265,7 @@ public class ApiController {
 
   @GetMapping("/alerts/{id}/history")
   public Envelope<?> alertHistory(
-      @PathVariable String id, @RequestParam(defaultValue = "0") @Min(0) int page) {
+      @PathVariable String id, @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page) {
     s.get(id, Alert.class);
     return Envelope.ok(
         q.page(

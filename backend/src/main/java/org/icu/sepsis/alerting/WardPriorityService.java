@@ -14,7 +14,7 @@ public class WardPriorityService {
   public static final Set<String> OPEN=Set.of("pending","acknowledged","deferred","confirmed");
   private final Store store; private final Clock clock;
   public WardPriorityService(Store store,Clock clock){this.store=store;this.clock=clock;}
-  public List<Alert> openAlerts(){return store.db.find(Query.query(store.departmentScope().and("status").in(OPEN)),Alert.class);}
+  public List<Alert> openAlerts(){return store.db.find(Query.query(store.departmentScope().and("status").in(OPEN)).limit(1000),Alert.class);}
   static int rank(Alert a){if("critical".equals(a.severity))return 0;if(a.needsReReview||"high".equals(a.severity))return 1;
     if(Set.of("medium","low","info").contains(Objects.toString(a.severity,"")))return 2;return 3;}
   public static final class Group {

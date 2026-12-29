@@ -1,7 +1,7 @@
 package org.icu.sepsis.ai;
 import java.time.*;import java.util.*;import org.icu.sepsis.api.Envelope;import org.springframework.web.bind.annotation.*;import org.springframework.security.access.prepost.PreAuthorize;
 /** Server-local synthetic check, no patient data and no automatic clinical traffic. */
-@RestController @RequestMapping("/api/v1/ai") public class AiDiagnosticsController {
+@RestController @RequestMapping("/api/v1/ai") @org.springframework.validation.annotation.Validated public class AiDiagnosticsController {
  private final AiProperties props;private final LlmClient llm;private final KnowledgeBase kb;
  public AiDiagnosticsController(AiProperties p,LlmClient l,KnowledgeBase kb){props=p;llm=l;this.kb=kb;}
  @PostMapping("/diagnostics") @PreAuthorize("hasRole('DOCTOR')")

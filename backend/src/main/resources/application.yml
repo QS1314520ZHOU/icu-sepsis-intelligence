@@ -46,6 +46,10 @@ app:
   source:
     mode: ${CLINICAL_SOURCE_MODE:smartcare}
     connect-timeout-ms: ${SOURCE_CONNECT_TIMEOUT_MS:5000}
+    # 启动校验源账号为只读角色，校验不过失败关闭（拒绝启动）。
+    # 免密源库无法校验：默认拒绝启动；仅隔离内网且已评估风险时才设 SOURCE_ALLOW_NO_AUTH=true。
+    require-read-only-account: ${SOURCE_REQUIRE_READ_ONLY_ACCOUNT:true}
+    allow-no-auth: ${SOURCE_ALLOW_NO_AUTH:false}
     socket-timeout-ms: ${SOURCE_SOCKET_TIMEOUT_MS:15000}
 
     # ---- SmartCare 源库（只读）----
@@ -86,6 +90,10 @@ app:
   embed-parent-origins: ${EMBED_PARENT_ORIGINS:}
 
   embed:
+    # 宿主签名票据密钥（≥32 位，宿主服务端 HMAC-SHA256 签发，见 docs/08）。
+    # 配置后 /embed-api/host-context 必须携带可验证票据，角色/账号只认票据；
+    # 未配置且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse。
+    host-ticket-secret: ${HOST_TICKET_SECRET:}
     # 院内网 HTTP 宿主允许嵌入时 true；有 HTTPS 应 false。
     allow-insecure-lan-origins: ${EMBED_ALLOW_INSECURE_LAN_ORIGINS:true}
     # 生产必须 false（frame-ancestors * 仅联调临时用）。

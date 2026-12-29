@@ -55,6 +55,7 @@ public class AiController {
 
   /** Latest explanation valid for the current trigger evidence, or null; generated on demand by default. */
   @GetMapping("/alerts/{id}/ai")
+  @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
   public Envelope<?> alertAi(@PathVariable String id) {
     org.icu.sepsis.domain.Domain.Alert al = s.get(id, org.icu.sepsis.domain.Domain.Alert.class);
     return Envelope.ok(ai.alertExplanation(al));
@@ -90,19 +91,21 @@ public class AiController {
 
   /** Audit / evaluation export for the quality team (department scope, newest first). */
   @GetMapping("/ai/interactions")
-  @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
+  @PreAuthorize("hasRole('DOCTOR')")
   public Envelope<?> interactions(
-      @RequestParam(defaultValue = "0") @Min(0) int page,
+      @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
       @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-    return Envelope.ok(q.page(s.scope(), AiInteraction.class, page, size, AiController::view));
+    return Envelope.ok(q.page(s.departmentScope(), AiInteraction.class, page, size, AiController::view));
   }
 
   @GetMapping("/knowledge/history")
+  @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
   public Envelope<?> knowledgeHistory(@RequestParam @NotBlank @Size(max=100) String docId) {
     return Envelope.ok(Map.of("docId",docId,"versions",ai.knowledgeHistory(docId)));
   }
 
   @GetMapping("/knowledge/search")
+  @PreAuthorize("hasAnyRole('DOCTOR','NURSE')")
   public Envelope<?> search(@RequestParam @NotBlank @Size(max = 200) String q,
       @RequestParam(defaultValue = "5") @Min(1) @Max(20) int k) {
     return Envelope.ok(Map.of("query", q, "items", ai.searchKnowledge(q, k)));
