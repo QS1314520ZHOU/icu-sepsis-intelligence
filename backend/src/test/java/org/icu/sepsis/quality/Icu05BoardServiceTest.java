@@ -42,6 +42,13 @@ class Icu05BoardServiceTest {
     assertEquals(2, out.get("denominator"));
     assertEquals(1, out.get("excluded"));
     assertEquals(1, out.get("suspected"));
+    // 严格分母透传：pending 不进分母，两例均有 not_met 窗口计未完成
+    assertEquals(2, out.get("strictDenominator"));
+    assertEquals(0, out.get("formalCompleted"));
+    assertEquals(2, out.get("formalIncomplete"));
+    assertEquals(0, out.get("unknownCompletion"));
+    assertEquals(1, out.get("pendingReview"));
+    assertEquals(5, out.get("rawDenominator"));
     @SuppressWarnings("unchecked") List<Map<String, Object>> ws = (List<Map<String, Object>>) out.get("windows");
     assertEquals(0.5, ws.get(0).get("rate"));
     assertEquals(0.0, ws.get(1).get("rate"), "unknown is not counted as not met");

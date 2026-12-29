@@ -49,6 +49,7 @@ public class Icu05BoardService {
     out.put("from", from); out.put("to", now); out.put("days", d); out.put("readFailed", failed);
     out.put("truncated", false); out.put("matched", ps.size());
     out.put("complete", failed == 0 && ((Number)out.get("sourceIncomplete")).intValue() == 0);
+    out.put("denominatorComplete", out.get("complete"));
     out.put("scope", "按入科时间、当前宿主科室权限范围筛选；不代表医院源库已完整同步");
     return out;
   }
@@ -104,6 +105,7 @@ public class Icu05BoardService {
   /** Pure aggregation (unit-tested). */
   static Map<String, Object> aggregate(List<Case> cases, Instant now) {
     int screened = 0, unavailable = 0, shock = 0, suspected = 0, inPool = 0, excluded = 0, poolUnknown = 0;
+    int formalCompleted = 0, formalIncomplete = 0, unknownCompletion = 0;
     Map<String, int[]> win = new LinkedHashMap<>(); // met, not_met, unknown, in_progress
     for (String k : WINDOWS) win.put(k, new int[4]);
     // abx within 1h, culture before abx, lactate within 1h: true, false, unknown
@@ -145,6 +147,16 @@ public class Icu05BoardService {
       }
       boolean counted = isShock && Boolean.TRUE.equals(el);
       if (counted) {
+        // 严格口径分项（dashboard 质控消费）：全窗口 met=完成；任一 not_met=未完成；
+        // 其余（unknown/in_progress）完成状态未知单列，不计完成也不计未完成。
+        boolean anyNotMet = false, allMet = !windows(r).isEmpty();
+        for (String k : WINDOWS) {
+          Map<String, Object> w = window(r, k);
+          String st = w == null ? "unknown" : String.valueOf(w.get("state"));
+          if ("not_met".equals(st)) anyNotMet = true;
+          if (!"met".equals(st)) allMet = false;
+        }
+        if (allMet) formalCompleted++; else if (anyNotMet) formalIncomplete++; else unknownCompletion++;
         for (String k : WINDOWS) {
           Map<String, Object> w = window(r, k);
           int[] a = win.get(k);
@@ -176,6 +188,17 @@ public class Icu05BoardService {
     out.put("screened", screened); out.put("unavailable", unavailable);
     out.put("septicShock", shock); out.put("suspected", suspected);
     out.put("denominator", inPool); out.put("excluded", excluded); out.put("poolUnknown", poolUnknown);
+    // 严格分母透传契约（与 dashboard lib/icu05-denominator.ts 对齐）：
+    // pendingReview（疑似待复核）不进正式分母、单独统计；分项自洽
+    // formalCompleted+formalIncomplete+unknownCompletion=strictDenominator。
+    out.put("strictDenominator", inPool);
+    out.put("formalCompleted", formalCompleted);
+    out.put("formalIncomplete", formalIncomplete);
+    out.put("unknownCompletion", unknownCompletion);
+    out.put("pendingReview", suspected);
+    out.put("notEvaluable", poolUnknown + classificationUnknown);
+    out.put("dataMissing", unavailable);
+    out.put("rawDenominator", screened);
     List<Map<String, Object>> ws = new ArrayList<>();
     for (String k : WINDOWS) {
       int[] a = win.get(k);
@@ -229,7 +252,8 @@ public class Icu05BoardService {
     Map<String, Object> m = new LinkedHashMap<>();
     m.put("patientId", c.p.id); m.put("encounterId", c.p.encounterId); m.put("label", c.p.label); m.put("bed", c.p.bed);
     m.put("simulated", c.p.simulated);
-    m.put("status", status); m.put("statusLabel", r.get("statusLabel")); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
+    m.put("status", status); m.put("statusLabel", r.get("statusLabel"));
+    m.put("candidateStatus", counted ? "confirmed" : "suspected_review".equals(status) ? "pending_review" : "not_candidate"); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
     List<Map<String, Object>> ws = new ArrayList<>();
     String next = null; Instant nextAt = null; Set<String> fails = new LinkedHashSet<>();
     boolean open = false, failed = false;

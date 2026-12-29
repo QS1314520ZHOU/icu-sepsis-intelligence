@@ -267,7 +267,7 @@ public class ApiController {
   }
 
   /** Department ICU-05 board (director view): window rates, process sub-indicators, open/failed cases. */
-  @GetMapping("/quality/icu05-board")
+  @GetMapping({"/quality/icu05-board", "/quality/icu05-summary"})
   @PreAuthorize("hasAnyRole('DOCTOR','QUALITY')")
   public Envelope<?> icu05Board(@RequestParam(defaultValue = "7") @Min(1) @Max(31) int days) {
     return Envelope.ok(board.board(days));
