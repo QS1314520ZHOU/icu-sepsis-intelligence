@@ -48,7 +48,7 @@ class Icu05BoardServiceTest {
     assertEquals(2, out.get("formalIncomplete"));
     assertEquals(0, out.get("unknownCompletion"));
     assertEquals(1, out.get("pendingReview"));
-    assertEquals(5, out.get("rawDenominator"));
+    assertEquals(4, out.get("rawDenominator")); // 分母2+待复核1+排除1，非筛查5
     @SuppressWarnings("unchecked") List<Map<String, Object>> ws = (List<Map<String, Object>>) out.get("windows");
     assertEquals(0.5, ws.get(0).get("rate"));
     assertEquals(0.0, ws.get(1).get("rate"), "unknown is not counted as not met");

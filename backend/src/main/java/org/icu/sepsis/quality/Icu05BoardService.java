@@ -198,7 +198,7 @@ public class Icu05BoardService {
     out.put("pendingReview", suspected);
     out.put("notEvaluable", poolUnknown + classificationUnknown);
     out.put("dataMissing", unavailable);
-    out.put("rawDenominator", screened);
+    out.put("rawDenominator", inPool + suspected + excluded + poolUnknown); // 候选池原始基数，非全筛查人数
     List<Map<String, Object>> ws = new ArrayList<>();
     for (String k : WINDOWS) {
       int[] a = win.get(k);
