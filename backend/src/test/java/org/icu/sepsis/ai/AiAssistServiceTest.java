@@ -262,7 +262,8 @@ class AiAssistServiceTest {
     AiAssistService svc = service(props(true, url(), "fast-m", "", "", 5000, 1));
     Future<Map<String, Object>> first = Executors.newSingleThreadExecutor().submit(() -> svc.brief(patient(), "summary", "doctor"));
     assertTrue(inside.await(5, TimeUnit.SECONDS));
-    assertEquals("busy", svc.brief(patient(), "summary", "doctor").get("status"));
+    // 不同 kind 避免 inflight 去重合并，真正竞争并发槽位
+    assertEquals("busy", svc.brief(patient(), "icu05", "doctor").get("status"));
     release.countDown();
     assertEquals("ok", first.get(5, TimeUnit.SECONDS).get("status"));
   }
