@@ -18,7 +18,6 @@ import org.icu.sepsis.domain.Domain.Patient;
 import org.icu.sepsis.embed.EmbedAccess;
 import org.icu.sepsis.embed.HostTicketVerifier;
 import org.icu.sepsis.integration.ReadOnlyMongoTemplate;
-import org.icu.sepsis.integration.SourceMongoConfig;
 import org.icu.sepsis.quality.Icu05BoardService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -100,35 +99,6 @@ class AuditFixesTest {
         ApiException.class,
         () -> v.resolve(ticket("doctor", PID, exp), "doctor", PID, "https://evil.example"));
     assertThrows(ApiException.class, () -> v.resolve(null, "doctor", PID, "https://host.example"));
-  }
-
-  @Test
-  void readOnlyPrivilegesAcceptedWritePrivilegesRefused() {
-    Document read =
-        new Document(
-            "authInfo",
-            new Document(
-                "authenticatedUserPrivileges",
-                List.of(
-                    new Document("resource", new Document("db", "SmartCare"))
-                        .append("actions", List.of("find", "listCollections", "listIndexes")))));
-    SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", read);
-    Document write =
-        new Document(
-            "authInfo",
-            new Document(
-                "authenticatedUserPrivileges",
-                List.of(
-                    new Document("resource", new Document("db", "SmartCare"))
-                        .append("actions", List.of("find", "insert")))));
-    IllegalStateException refused =
-        assertThrows(
-            IllegalStateException.class,
-            () -> SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", write));
-    assertTrue(refused.getMessage().contains("SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false"));
-    assertThrows(
-        IllegalStateException.class,
-        () -> SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", new Document()));
   }
 
   @Test

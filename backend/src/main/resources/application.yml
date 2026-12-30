@@ -46,12 +46,7 @@ app:
   source:
     mode: ${CLINICAL_SOURCE_MODE:smartcare}
     connect-timeout-ms: ${SOURCE_CONNECT_TIMEOUT_MS:5000}
-    # 启动校验源账号为只读角色，校验不过失败关闭（拒绝启动，默认）。
-    # 显式放行：SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false 时带写权限账号也可启动，
-    # 启动日志打警告；应用内源库写拦截（只读模板）不受此开关影响，仍拒绝写源库。
-    # 免密源库无法校验：默认拒绝启动；仅隔离内网且已评估风险时才设 SOURCE_ALLOW_NO_AUTH=true。
-    require-read-only-account: ${SOURCE_REQUIRE_READ_ONLY_ACCOUNT:true}
-    allow-no-auth: ${SOURCE_ALLOW_NO_AUTH:false}
+    # 源账号不做权限校验，任何能连上的账号均可；应用内写源库仍被只读模板拦截。
     socket-timeout-ms: ${SOURCE_SOCKET_TIMEOUT_MS:15000}
 
     # ---- SmartCare 源库（只读）----

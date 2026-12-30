@@ -105,8 +105,9 @@ public class SourceMongoConfig {
   }
 
   /**
-   * Fail fast (fail-closed) if either source template is bound to an unexpected database, or a
-   * source account is not verifiably read-only.
+   * Fail fast if either source template is bound to an unexpected database. Source accounts are
+   * not privilege-checked: any account that can connect is accepted (writes through this
+   * application remain blocked by the read-only template wrapper).
    */
   @Bean
   @ConditionalOnProperty(name = "app.source.mode", havingValue = "smartcare")
@@ -114,13 +115,7 @@ public class SourceMongoConfig {
       @Qualifier("dataCenterMongoTemplate") MongoTemplate dataCenterMongoTemplate,
       @Qualifier("smartcareMongoTemplate") MongoTemplate smartcareMongoTemplate,
       @Qualifier("dataCenterMongoClient") MongoClient dataCenterMongoClient,
-      @Qualifier("smartcareMongoClient") MongoClient smartcareMongoClient,
-      @Value("${app.source.smartcare.username:}") String smartcareUser,
-      @Value("${app.source.datacenter.username:}") String dataCenterUser,
-      @Value("${app.source.smartcare.uri:}") String smartcareUri,
-      @Value("${app.source.datacenter.uri:}") String dataCenterUri,
-      @Value("${app.source.require-read-only-account:true}") boolean requireReadOnly,
-      @Value("${app.source.allow-no-auth:false}") boolean allowNoAuth) {
+      @Qualifier("smartcareMongoClient") MongoClient smartcareMongoClient) {
     String dcDb = dataCenterMongoTemplate.getDb().getName();
     String scDb = smartcareMongoTemplate.getDb().getName();
     if (!"SmartCare".equalsIgnoreCase(scDb) && !scDb.toLowerCase().startsWith("smartcare"))
@@ -135,98 +130,8 @@ public class SourceMongoConfig {
       throw new IllegalStateException("DataCenter MongoClient must not be the SmartCare client");
     smartcareMongoTemplate.getDb().runCommand(new org.bson.Document("ping", 1));
     dataCenterMongoTemplate.getDb().runCommand(new org.bson.Document("ping", 1));
-    if (requireReadOnly) {
-      verifyReadOnly(
-          "SmartCare", smartcareMongoTemplate, effectiveUser(smartcareUser, smartcareUri), allowNoAuth);
-      verifyReadOnly(
-          "DataCenter", dataCenterMongoTemplate, effectiveUser(dataCenterUser, dataCenterUri), allowNoAuth);
-    } else {
-      // Explicit opt-out (SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false): a writable source
-      // account may start, but never silently. The read-only template wrapper still
-      // blocks writes through this application; the account itself remains writable.
-      log.warn(
-          "SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false: source read-only account check SKIPPED;"
-              + " SmartCare/DataCenter accounts may hold write privileges."
-              + " Application writes to source databases remain blocked by the read-only template.");
-    }
     log.info("Mongo sources OK: SmartCare db={}, DataCenter db={}", scDb, dcDb);
     return Boolean.TRUE;
-  }
-
-  static String effectiveUser(String configured, String uri) {
-    if (configured != null && !configured.isBlank()) return configured;
-    try {
-      return uri == null || uri.isBlank() ? "" : new ConnectionString(uri).getUsername();
-    } catch (RuntimeException e) {
-      return "";
-    }
-  }
-
-  static final java.util.Set<String> WRITE_ACTIONS =
-      java.util.Set.of(
-          "insert", "update", "remove", "createCollection", "createIndex", "dropCollection",
-          "dropDatabase", "renameCollection", "convertToCapped", "collMod", "createUser",
-          "dropUser", "grantRole", "revokeRole", "*", "anyAction");
-
-  /**
-   * The authenticated source account must hold no write privilege on any database. No-auth
-   * sources cannot be verified and are refused unless explicitly allowed for an isolated LAN.
-   */
-  static void verifyReadOnly(
-      String label, MongoTemplate template, String username, boolean allowNoAuth) {
-    if (username == null || username.isBlank()) {
-      if (allowNoAuth) {
-        log.warn(
-            "{} source is no-auth and SOURCE_ALLOW_NO_AUTH=true; read-only account NOT verified",
-            label);
-        return;
-      }
-      throw new IllegalStateException(
-          label
-              + " source has no username; a verifiable read-only account is required"
-              + " (or set SOURCE_ALLOW_NO_AUTH=true only on an isolated LAN after risk review)");
-    }
-    org.bson.Document status;
-    try {
-      status =
-          template
-              .getDb()
-              .runCommand(
-                  new org.bson.Document("connectionStatus", 1).append("showPrivileges", true));
-    } catch (RuntimeException e) {
-      throw new IllegalStateException(
-          label + " source read-only verification failed (connectionStatus): " + e.getClass().getSimpleName(),
-          e);
-    }
-    assertReadOnlyPrivileges(label, status);
-  }
-
-  @SuppressWarnings("unchecked")
-  public static void assertReadOnlyPrivileges(String label, org.bson.Document connectionStatus) {
-    Object authInfo = connectionStatus.get("authInfo");
-    Object privileges =
-        authInfo instanceof org.bson.Document
-            ? ((org.bson.Document) authInfo).get("authenticatedUserPrivileges")
-            : null;
-    if (!(privileges instanceof java.util.List) || ((java.util.List<?>) privileges).isEmpty())
-      throw new IllegalStateException(
-          label
-              + " source account privileges could not be verified; refusing to start"
-              + " (or explicitly set SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false to skip this check)");
-    for (Object raw : (java.util.List<?>) privileges) {
-      if (!(raw instanceof org.bson.Document)) continue;
-      Object actions = ((org.bson.Document) raw).get("actions");
-      if (actions instanceof java.util.List)
-        for (Object action : (java.util.List<?>) actions)
-          if (WRITE_ACTIONS.contains(String.valueOf(action)))
-            throw new IllegalStateException(
-                label
-                    + " source account holds write privilege '"
-                    + action
-                    + "'; use a read-only (read role) account, or explicitly set"
-                    + " SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false to allow a writable account"
-                    + " (startup then logs a warning; application source writes stay blocked)");
-    }
   }
 
   private static MongoClient createClient(

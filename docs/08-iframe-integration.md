@@ -141,4 +141,4 @@ payload = {"patientId":"<24hex>","role":"doctor|nurse|quality","sub":"<宿主账
 token = base64url(json(payload)) + "." + base64url(HMAC_SHA256(secret, base64url(json(payload))))
 ```
 
-配置密钥后无票据/票据无效一律拒绝；角色与账号只认票据。未配置密钥且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse。源库账号默认须为只读角色，启动校验不过拒绝启动；显式设 `SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false` 可放行带写权限账号启动（日志打警告，应用内源库写拦截仍生效；免密需显式 `SOURCE_ALLOW_NO_AUTH=true`，仅限隔离内网评估后使用）。
+配置密钥后无票据/票据无效一律拒绝；角色与账号只认票据。未配置密钥且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse。源账号不做权限校验，任何能连上的账号均可连接；应用内源库写拦截仍生效。
