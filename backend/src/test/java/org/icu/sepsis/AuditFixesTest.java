@@ -121,9 +121,11 @@ class AuditFixesTest {
                 List.of(
                     new Document("resource", new Document("db", "SmartCare"))
                         .append("actions", List.of("find", "insert")))));
-    assertThrows(
-        IllegalStateException.class,
-        () -> SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", write));
+    IllegalStateException refused =
+        assertThrows(
+            IllegalStateException.class,
+            () -> SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", write));
+    assertTrue(refused.getMessage().contains("SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false"));
     assertThrows(
         IllegalStateException.class,
         () -> SourceMongoConfig.assertReadOnlyPrivileges("SmartCare", new Document()));

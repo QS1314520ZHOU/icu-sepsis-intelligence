@@ -56,7 +56,7 @@
 ## 安全审计整改（宿主授权 / 只读源 / 角色矩阵）
 
 - **宿主票据（P0 失败关闭）**：配置 `HOST_TICKET_SECRET`（≥32 位）后，`POST /embed-api/host-context` 必须携带宿主服务端 HMAC-SHA256 签发的票据 `base64url(payload).base64url(sig)`，payload 含 `patientId/role/sub/origin/exp`（有效期 ≤1h）；角色与账号只认票据，请求 `account` 仅为布局提示。未配置密钥且非 demo 时拒绝签发 doctor/quality，仅发患者范围 nurse（无科室批量读）。接口限流 60 次/分钟/IP+origin，授权注册表按 origin 限容且同患者重发替换旧令牌；`/embed-api/config` 不再枚举允许的 origin，只回答调用方自己的 origin 是否允许；`/embed-api/revoke` 同时撤销宿主令牌。
-- **源库只读强制**：SmartCare/DataCenter 模板为写拦截包装（模板方法与 `getCollection/getDb` 代理均拒绝写），启动校验两库库名且互不相同，并校验源账号无写权限（`connectionStatus` 权限核查）；免密源默认拒绝启动，隔离内网评估后才可设 `SOURCE_ALLOW_NO_AUTH=true`。业务写仍只进 `icu_sepsis_*`。
+- **源库只读强制**：SmartCare/DataCenter 模板为写拦截包装（模板方法与 `getCollection/getDb` 代理均拒绝写），启动校验两库库名且互不相同，并校验源账号无写权限（`connectionStatus` 权限核查）；免密源默认拒绝启动，隔离内网评估后才可设 `SOURCE_ALLOW_NO_AUTH=true`；带写权限账号默认拒绝启动，显式设 `SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false` 可放行启动（日志打警告，应用内源库写拦截仍生效）。业务写仍只进 `icu_sepsis_*`。
 - **GET 副作用**：`sepsis-assessment` / `icu05-bundle` 对 DOCTOR/NURSE 可能创建/更新筛查预警（activeKey 唯一防重）；QUALITY 读取不触发写，响应带 `alertWriteSkipped`。
 - **QUALITY 矩阵**：仅质控汇总/board/报告、ICU-05 覆盖与病例复核、预警/任务只读、AI 用量汇总；患者名单、临床数据/趋势、病程、科室筛查、AI 交互明细、知识检索为医生/护士面。越权记录统一 404（不泄露存在性），源库故障返回 503 不吞成 404。
 - **CSRF**：无状态 Basic/Bearer API 不用会话 CSRF token；状态变更请求做 Origin/Sec-Fetch-Site 门控（同源或已配置宿主 origin），无 CORS。审计记录含 actor、角色与认证通道（basic/host-ticket/host-unverified/demo-embed/system）；日志中用户名/patientId 脱敏为短指纹。

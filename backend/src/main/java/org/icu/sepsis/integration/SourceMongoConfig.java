@@ -140,6 +140,14 @@ public class SourceMongoConfig {
           "SmartCare", smartcareMongoTemplate, effectiveUser(smartcareUser, smartcareUri), allowNoAuth);
       verifyReadOnly(
           "DataCenter", dataCenterMongoTemplate, effectiveUser(dataCenterUser, dataCenterUri), allowNoAuth);
+    } else {
+      // Explicit opt-out (SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false): a writable source
+      // account may start, but never silently. The read-only template wrapper still
+      // blocks writes through this application; the account itself remains writable.
+      log.warn(
+          "SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false: source read-only account check SKIPPED;"
+              + " SmartCare/DataCenter accounts may hold write privileges."
+              + " Application writes to source databases remain blocked by the read-only template.");
     }
     log.info("Mongo sources OK: SmartCare db={}, DataCenter db={}", scDb, dcDb);
     return Boolean.TRUE;
@@ -202,7 +210,9 @@ public class SourceMongoConfig {
             : null;
     if (!(privileges instanceof java.util.List) || ((java.util.List<?>) privileges).isEmpty())
       throw new IllegalStateException(
-          label + " source account privileges could not be verified; refusing to start");
+          label
+              + " source account privileges could not be verified; refusing to start"
+              + " (or explicitly set SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false to skip this check)");
     for (Object raw : (java.util.List<?>) privileges) {
       if (!(raw instanceof org.bson.Document)) continue;
       Object actions = ((org.bson.Document) raw).get("actions");
@@ -213,7 +223,9 @@ public class SourceMongoConfig {
                 label
                     + " source account holds write privilege '"
                     + action
-                    + "'; use a read-only (read role) account");
+                    + "'; use a read-only (read role) account, or explicitly set"
+                    + " SOURCE_REQUIRE_READ_ONLY_ACCOUNT=false to allow a writable account"
+                    + " (startup then logs a warning; application source writes stay blocked)");
     }
   }
 
