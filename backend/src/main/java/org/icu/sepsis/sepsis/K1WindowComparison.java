@@ -15,7 +15,7 @@ public final class K1WindowComparison {
   public String caseKey;public Instant t0,hospitalAdmission;public Boolean sourceComplete;public boolean sourceError;
   public List<Lactate> lactates=new ArrayList<>();
  }
- public static Map<String,Object> policy(){return Map.of("version",VERSION,"confirmed",false,"qualityUse",false,"selection","maximum","thresholdMmolL",2,"wide","T0−24h～T0+6h；不早于本次入院时间","narrow","T0−2h～T0+1h；不早于本次入院时间","scope","仅候选 K1 对照，不等于休克确诊；仍需 K2、感染证据及人工复核");}
+ public static Map<String,Object> policy(){return Map.of("version",VERSION,"confirmed",false,"qualityUse",false,"selection","maximum","thresholdMmolL",2,"wide","T0−24h～T0+6h；不早于本次入院时间","narrow","T0−2h～T0+1h；不早于本次入院时间","scope","仅候选 K1 对照，不等于休克确诊；仍需休克信号、诊断入口、感染证据及人工复核");}
  public static Map<String,Object> evaluate(CaseInput c,int before,int after,int horizon){
   Instant asOf=c.t0==null?null:c.t0.plus(Duration.ofHours(horizon));Instant from=c.t0==null?null:c.t0.minus(Duration.ofHours(before));
   if(from!=null&&c.hospitalAdmission!=null&&from.isBefore(c.hospitalAdmission))from=c.hospitalAdmission;

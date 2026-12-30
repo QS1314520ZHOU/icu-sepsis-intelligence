@@ -128,7 +128,7 @@ class ScreeningAlertServiceTest {
   @Test void unknownK1MayWarnIndependentlyWithoutClaimingCandidateOrDiagnosis() {
     Map<String,Object> gate=new HashMap<>();gate.put("status","unknown");gate.put("statusLabel","乳酸取值窗口待确认");gate.put("suspectedWarning",true);
     List<ScreeningAlertService.Hit> hits=ScreeningAlertService.fromIcu05(Map.of("available",true,"gate",gate));
-    assertEquals(1,hits.size());assertTrue(hits.get(0).reason.contains("K1 且 K2"));
+    assertEquals(1,hits.size());assertTrue(hits.get(0).reason.contains("诊断入口+休克信号"));
     assertTrue(hits.get(0).reason.contains("需人工复核")); assertFalse(hits.get(0).reason.contains("MAP<65"));
     assertEquals("unknown",gate.get("status"));
   }

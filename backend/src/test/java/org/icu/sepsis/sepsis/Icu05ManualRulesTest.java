@@ -21,11 +21,11 @@ class Icu05ManualRulesTest {
     assertEquals("met",Icu05RulesTest.win(out,"1h").get("state"));
   }
   @Test void gateRecomputesAndUnknownWindowCannotBeBypassedByK1Override(){
-    Map<String,Object> auto=automatic();Map<String,Object> out=Icu05ManualRules.evaluate(auto,List.of(override("judgement","gate","K2",false)));
+    Map<String,Object> auto=automatic();Map<String,Object> out=Icu05ManualRules.evaluate(auto,List.of(override("judgement","gate","K2",false),override("judgement","gate","S3",false)));
     assertEquals("not_met",out.get("status"));assertEquals("septic_shock",auto.get("status"));
     Icu05Rules.Evidence e=Icu05RulesTest.full();e.k1WindowStart=null;e.k1WindowEnd=null;
     auto=Icu05Rules.evaluate(e);auto.put("available",true);out=Icu05ManualRules.evaluate(auto,List.of(override("judgement","gate","K1",true)));
-    assertNull(Icu05RulesTest.gate(out).get("isSepticShock"));assertEquals(false,Icu05ManualRules.list(out.get("overrides")).get(0).get("applied"));
+    assertEquals(true,Icu05RulesTest.gate(out).get("isSepticShock"),"vasopressor leg alone is shock signal");assertEquals(false,Icu05ManualRules.list(out.get("overrides")).get(0).get("applied"));
   }
   @Test void triggerOverridesReevaluateFluidBranch(){
     Map<String,Object> out=Icu05ManualRules.evaluate(automatic(),List.of(override("judgement","3h","C3",false)));

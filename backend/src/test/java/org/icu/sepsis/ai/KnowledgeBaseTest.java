@@ -98,7 +98,7 @@ class KnowledgeBaseTest {
   @Test void bundledLocalRulesKeepHistoricalVersionsAndK1Window() {
     KnowledgeBase kb=kb("");assertEquals(2,kb.history("icu05-rules").size());
     String gate=kb.get("icu05-gate").orElseThrow().text;
-    assertTrue(gate.contains("T0 前 2h 至 T0 后 1h"));assertTrue(gate.contains("K1 且 K2"));assertTrue(gate.contains("MAP≤65"));assertTrue(gate.contains("不进分母"));
+    assertTrue(gate.contains("T0 前 2h 至 T0 后 1h"));assertTrue(gate.contains("诊断入口"));assertTrue(gate.contains("休克信号"));assertTrue(gate.contains("MAP≤65"));assertTrue(gate.contains("不进分母"));
     assertFalse(gate.contains("MAP<65"));assertTrue(kb.get("icu05-windows").orElseThrow().text.contains("最新"));
   }
 

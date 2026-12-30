@@ -199,10 +199,13 @@ public class Icu05BoardService {
         shock++;
         if (Boolean.TRUE.equals(el)) inPool++; else if (Boolean.FALSE.equals(el)) excluded++; else poolUnknown++;
       }
-      boolean counted = isShock && Boolean.TRUE.equals(el);
-      if (counted) {
-        // 严格口径分项（dashboard 质控消费）：全窗口 met=完成；任一 not_met=未完成；
-        // 其余（unknown/in_progress）完成状态未知单列，不计完成也不计未完成。
+      // 正式分母五卡的看板侧两卡：未人工排除（pool eligible，人工排除已置 false）
+      // 且 Bundle 完成情况查得清（全窗口 met=完成，或任一 not_met=未完成）。
+      // 完成情况未知（unknown/in_progress 且无 not_met）单独列 unknownCompletion，
+      // 不进正式分母（pending 口径不变）；窗口/指标率只在正式分母内统计。
+      boolean candidate = isShock && Boolean.TRUE.equals(el);
+      boolean counted = false;
+      if (candidate) {
         boolean anyNotMet = false, allMet = !windows(r).isEmpty();
         for (String k : WINDOWS) {
           Map<String, Object> w = window(r, k);
@@ -210,7 +213,11 @@ public class Icu05BoardService {
           if ("not_met".equals(st)) anyNotMet = true;
           if (!"met".equals(st)) allMet = false;
         }
-        if (allMet) formalCompleted++; else if (anyNotMet) formalIncomplete++; else unknownCompletion++;
+        if (allMet) { formalCompleted++; counted = true; }
+        else if (anyNotMet) { formalIncomplete++; counted = true; }
+        else unknownCompletion++;
+      }
+      if (counted) {
         for (String k : WINDOWS) {
           Map<String, Object> w = window(r, k);
           int[] a = win.get(k);
@@ -241,11 +248,14 @@ public class Icu05BoardService {
     out.put("updateMode","按请求重算，最长缓存 5 分钟；未接入可靠来源事件，不保证实时。");
     out.put("screened", screened); out.put("unavailable", unavailable);
     out.put("septicShock", shock); out.put("suspected", suspected);
-    out.put("denominator", inPool); out.put("excluded", excluded); out.put("poolUnknown", poolUnknown);
-    // 严格分母透传契约（与 dashboard lib/icu05-denominator.ts 对齐）：
-    // pendingReview（疑似待复核）不进正式分母、单独统计；分项自洽
-    // formalCompleted+formalIncomplete+unknownCompletion=strictDenominator。
-    out.put("strictDenominator", inPool);
+    int formalDenominator = formalCompleted + formalIncomplete;
+    out.put("denominator", formalDenominator); out.put("excluded", excluded); out.put("poolUnknown", poolUnknown);
+    out.put("candidateDenominator", inPool);
+    // 严格分母透传契约：pendingReview（疑似待复核）与 unknownCompletion（Bundle
+    // 完成情况未知）都不进正式分母、单独统计；分项自洽
+    // formalCompleted+formalIncomplete=strictDenominator，
+    // strictDenominator+unknownCompletion=candidateDenominator。
+    out.put("strictDenominator", formalDenominator);
     out.put("formalCompleted", formalCompleted);
     out.put("formalIncomplete", formalIncomplete);
     out.put("unknownCompletion", unknownCompletion);
@@ -274,7 +284,7 @@ public class Icu05BoardService {
     out.put("cases", rows);
     out.put("limitations", List.of(
         "按当前时刻用床旁同一规则重算，非上报口径的最终结果；“—”无法判定单列，不计为未完成。",
-        "分母：符合本地质控候选条件且入院 24h 内进 ICU（不含 ICU 期间新发）；纳入条件无法确认的病例单列。",
+        "分母：诊断入口（明确休克诊断，或脓毒症/脓毒血症/败血症）+休克信号（升压药，或乳酸≥2且MAP≤65）+感染证据（诊断有感染依据）+器官功能障碍+诊断不冲突，入院 24h 内进 ICU，未人工排除且 Bundle 完成情况查得清；待复核、完成情况未知、纳入条件无法确认的病例单列，不进分母。",
         "统计范围按入科时间；结果缓存 5 分钟。"));
     return out;
   }
@@ -307,7 +317,7 @@ public class Icu05BoardService {
     m.put("patientId", c.p.id); m.put("encounterId", c.p.encounterId); m.put("label", c.p.label); m.put("bed", c.p.bed);
     m.put("simulated", c.p.simulated);
     m.put("status", status); m.put("statusLabel", r.get("statusLabel"));
-    m.put("candidateStatus", counted ? "confirmed" : "suspected_review".equals(status) ? "pending_review" : "not_candidate"); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
+    m.put("candidateStatus", counted ? "confirmed" : "suspected_review".equals(status) || ("septic_shock".equals(status) && Boolean.TRUE.equals(el)) ? "pending_review" : "not_candidate"); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
     List<Map<String, Object>> ws = new ArrayList<>();
     String next = null; Instant nextAt = null; Set<String> fails = new LinkedHashSet<>();
     boolean open = false, failed = false;

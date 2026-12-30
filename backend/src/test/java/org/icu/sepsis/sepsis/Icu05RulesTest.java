@@ -72,7 +72,7 @@ class Icu05RulesTest {
     assertEquals("DATA_MISSING_LAC", item(w, "A1").get("reason"));
     assertNull(w.get("finish"));
     assertEquals("unknown", w.get("state"));
-    assertEquals("unknown", r.get("status"), "missing lactate cannot confirm candidate");
+    assertEquals("septic_shock", r.get("status"), "vasopressor alone is a shock signal (2026-12-30 logic)");
   }
 
   @Test void openWindowIsInProgress() {
@@ -328,7 +328,7 @@ class Icu05RulesTest {
     e.map.clear(); e.map.add(new Point(at(10), 67, "NIBP", "m"));
     assertEquals(false, gate(Icu05Rules.evaluate(e)).get("isSepticShock"), "MAP 67 is not hypotension");
     e.map.clear(); e.map.add(new Point(at(10), 64, "NIBP", "m"));
-    assertEquals(false, gate(Icu05Rules.evaluate(e)).get("isSepticShock"), "MAP cannot replace K2");
+    assertEquals(true, gate(Icu05Rules.evaluate(e)).get("isSepticShock"), "lactate>=2 with MAP<=65 is a shock signal without vasopressor");
   }
 
   @Test void allK1K2CombinationsPreserveUnknown() {
@@ -340,7 +340,10 @@ class Icu05RulesTest {
   @Test void unconfirmedK1NeverEntersDenominator() {
     Evidence e = full(); e.k1Selection = "unconfirmed";
     Map<String,Object> g = gate(Icu05Rules.evaluate(e));
-    assertNull(g.get("isSepticShock")); assertEquals(true,g.get("suspectedWarning"));
+    assertEquals(true,g.get("isSepticShock"),"vasopressor leg alone is a shock signal; unconfirmed K1 only voids the lactate leg");
+    assertEquals(true,g.get("suspectedWarning"));
+    e.drugs.removeIf(d -> d.items.get(0).name.contains("肾上腺素"));
+    assertNull(gate(Icu05Rules.evaluate(e)).get("isSepticShock"),"without vasopressor, unconfirmed K1 cannot prove shock");
   }
   @Test void k1MaximumIsTracedWithInclusiveBoundsAndIgnoresInvalidOrFutureRecords() {
     Evidence e = full(); e.lactate.clear();
@@ -379,7 +382,7 @@ class Icu05RulesTest {
     assertEquals("maximum",e.k1Selection);
     assertNull(Icu05Rules.k1(e).get("value"));
     assertEquals("K1_WINDOW_UNCONFIRMED",Icu05Rules.k1(e).get("reason"));
-    assertNull(gate(Icu05Rules.evaluate(e)).get("isSepticShock"));
+    assertEquals(true,gate(Icu05Rules.evaluate(e)).get("isSepticShock"),"vasopressor leg does not depend on K1 window");
     e.k1WindowStart = at(-120); e.k1WindowEnd = at(60);
     assertNull(Icu05Rules.k1(e).get("value"),"bounds without rule provenance are unconfirmed");
     e.k1WindowSource = "synthetic-test"; e.k1WindowEnd = at(-121);
@@ -422,7 +425,8 @@ class Icu05RulesTest {
     assertTrue(Icu05Rules.isVasoStrict("多巴酚丁胺"));
     assertFalse(Icu05Rules.isVasoWide("多巴酚丁胺", Set.of()));
     Evidence e = full(); e.failed.add("vasoDictionary");
-    assertNull(gate(Icu05Rules.evaluate(e)).get("isSepticShock"));
+    e.map.clear(); e.map.add(new Point(at(10), 78, "NIBP", "m"));
+    assertNull(gate(Icu05Rules.evaluate(e)).get("isSepticShock"),"dictionary failure voids vasopressor leg; lactate alone with normal MAP is not shock");
   }
   @Test void bagCapacityCannotProveActualInfusedVolume() {
     Evidence e = full();

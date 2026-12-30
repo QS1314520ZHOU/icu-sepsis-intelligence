@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
 public final class Icu05Rules {
   private Icu05Rules() {}
 
-  public static final String RULE_VERSION = "ICU-05 v3-local-k1-max-window-20261225";
+  public static final String RULE_VERSION = "ICU-05 v3-local-diagnosis-entry-20261230";
   public static final String RULE_SOURCE = "ICU-05 感染性休克 Bundle 判定规则 v3";
   static final Duration GATE_BEFORE = Duration.ofHours(24);
   static final Duration GATE_AFTER = Duration.ofHours(6);
@@ -150,6 +150,14 @@ public final class Icu05Rules {
       "多西他赛", "替加氟", "克拉屈滨", "米诺地尔", "柔红霉素", "多柔比星", "表柔比星", "博来霉素", "丝裂霉素", "放线菌素", "滴眼液", "眼膏", "软膏");
   static final List<String> INFECTION_DIAG = List.of("脓毒", "败血", "感染性休克", "感染", "肺炎", "腹膜炎", "脑膜炎", "蜂窝织炎", "脓肿", "化脓",
       "尿路感染", "胆管炎", "septic", "sepsis", "infection");
+  /** Diagnosis entry tiers (2026-12-30 confirmed denominator logic): an explicit septic-shock
+   *  diagnosis enters the candidate pool directly; a sepsis diagnosis additionally needs a shock
+   *  signal; a site-infection diagnosis alone is infection evidence (I1) but never enough entry.
+   *  Negated / uncertain （待排） / history wording never counts as entry. */
+  static final List<String> EXPLICIT_SHOCK_DIAG = List.of("脓毒性休克", "感染性休克", "脓毒症休克", "septic shock");
+  static final List<String> SEPSIS_DIAG = List.of("脓毒血症", "脓毒症", "败血症", "sepsis", "septicemia", "septicaemia");
+  static final List<String> SITE_INFECTION_DIAG = List.of("肺炎", "腹膜炎", "脑膜炎", "蜂窝织炎", "脓肿", "化脓",
+      "尿路感染", "胆管炎", "感染", "infection");
   /** No bare 氯化钠 (hits 10% 浓钠) and no bare 醋酸 (hits 醋酸泼尼松). */
   static final List<String> CRYSTALLOID = List.of("生理盐水", "0.9%氯化钠", "normal saline", "乳酸林格", "林格", "lactated ringer", "醋酸林格", "plasmalyte", "复方氯化钠");
   static final List<String> COLLOID = List.of("白蛋白", "albumin", "羟乙基淀粉", "voluven", "明胶", "gelatin", "右旋糖酐", "dextran");
@@ -323,29 +331,33 @@ public final class Icu05Rules {
     Map<String, Object> i3 = cultureGate(e, gateFrom, gateTo);
     List<Map<String, Object>> infection = List.of(i1, i2, i3);
     Boolean hasInfection = anyTrue(infection);
-    // ---- shock K1 / K2 ----
+    // ---- shock signal: vasopressor, or lactate>=2 with low MAP (2026-12-30 confirmed logic;
+    // replaces the former K1 AND K2 requirement, under which either leg alone never counted) ----
     Map<String, Object> k1 = k1(e);
     Boolean k1v = (Boolean) k1.get("value");
     Map<String, Object> k2 = new LinkedHashMap<>(s4); k2.put("code", "K2"); k2.put("label", "血管活性药执行（宽口径）");
     Boolean k2v = (Boolean) s4.get("value");
+    Boolean mapLow = (Boolean) s3.get("value");
     Double mapMin = (Double) s3.get("number");
-    // Local confirmed gate is K1 AND K2 (spec denominator definition + docs/21); quality's newer s3
-    // rule (K2 alone, or K1 with MAP<70) is not adopted: K2 or K1 alone stays suspected_review /
-    // suspected warning and never enters the denominator. See docs/64 divergence table.
-    Boolean shock = all(k1v, k2v);
+    Boolean shock = shockSignal(k2v, k1v, mapLow);
     gate.put("suspectedWarning", anyTrue(List.of(k1, k2)));
     gate.put("suspectedRule", "K1 或 K2，仅疑似预警，不计入质控分母");
-
-    String status, label, reason;
-    if (Boolean.FALSE.equals(hasOrgan)) { status = "not_met"; label = "未见器官功能障碍"; reason = "NO_ORGAN_DYSFUNCTION"; }
-    else if (Boolean.FALSE.equals(shock)) { status = "not_met"; label = "未达本地质控候选条件"; reason = "NOT_SEPTIC_SHOCK"; }
-    else if (Boolean.TRUE.equals(shock) && Boolean.TRUE.equals(hasOrgan) && Boolean.TRUE.equals(hasInfection)) { status = "septic_shock"; label = "符合本地质控候选条件"; reason = null; }
-    else if (Boolean.TRUE.equals(shock) && !Boolean.TRUE.equals(hasInfection)) { status = "suspected_review"; label = "疑似，待复核感染证据"; reason = "NO_INFECTION_EVIDENCE"; }
-    else { status = "unknown"; label = "证据不全，无法判定"; reason = "INSUFFICIENT_EVIDENCE"; }
+    // ---- diagnosis entry tier + conflict ----
+    Map<String, Object> entry = diagnosisEntry(e);
+    String tier = (String) entry.get("tier");
+    boolean conflict = Boolean.TRUE.equals(entry.get("conflict"));
+    Boolean i1v = (Boolean) i1.get("value");
+    String[] derived = deriveStatus(tier, conflict, shock, hasOrgan, hasInfection, i1v);
+    String status = derived[0], label = derived[1], reason = derived[2];
+    entry.put("candidateLevel", derived[3]);
+    entry.put("candidateLevelLabel", "high".equals(derived[3]) ? "高度可能" : "probable".equals(derived[3]) ? "较可能" : null);
+    gate.put("diagnosisEntry", entry);
+    gate.put("shockSignal", shock);
+    gate.put("shockSignalRule", "休克信号 = 用升压药，或乳酸≥2 且 MAP≤65");
     gate.put("organ", organ); gate.put("hasOrganDysfunction", hasOrgan);
     gate.put("infection", infection); gate.put("hasInfection", hasInfection);
     gate.put("shock", List.of(k1, k2)); gate.put("mapMin", mapMin); gate.put("isSepticShock", shock);
-    gate.put("rule", "本地质控候选 = K1（乳酸≥2）且 K2（宽口径血管活性药执行）");
+    gate.put("rule", "进分母候选 = 诊断入口（明确休克诊断，或脓毒症/脓毒血症/败血症）+ 休克信号（升压药，或乳酸≥2且MAP≤65）+ 感染证据（I1/I2/I3 任一且诊断有感染依据）+ 器官功能障碍 + 诊断不冲突；部位感染单独不够");
     gate.put("status", status); gate.put("statusLabel", label); gate.put("reason", reason);
     out.put("gate", gate);
     out.put("status", status);
@@ -373,6 +385,91 @@ public final class Icu05Rules {
     out.put("windows", windows);
     out.put("lactateSeries", lactateSeries(e.lactate, t0, e.asOf));
     return out;
+  }
+
+  /** Tri-state OR for the shock signal: vasopressor, or (lactate>=2 AND MAP low). */
+  static Boolean shockSignal(Boolean vasopressor, Boolean lactateHigh, Boolean mapLow) {
+    Boolean lacMap = all(lactateHigh, mapLow);
+    if (Boolean.TRUE.equals(vasopressor) || Boolean.TRUE.equals(lacMap)) return true;
+    if (Boolean.FALSE.equals(vasopressor) && Boolean.FALSE.equals(lacMap)) return false;
+    return null;
+  }
+
+  /**
+   * Diagnosis entry tier from the first diagnosis clauses. Only POSITIVE wording counts;
+   * negated （排除/待排 handled as uncertain), uncertain and history clauses never enter.
+   * Conflict = a positive explicit-shock/sepsis diagnosis contradicted by a negated
+   * explicit-shock (or, for explicit shock, negated sepsis) clause: such cases go to
+   * manual review and never enter the denominator automatically.
+   */
+  static Map<String, Object> diagnosisEntry(Evidence e) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    if (e.failed.contains("diagnosis")) {
+      m.put("tier", "unknown"); m.put("tierLabel", "诊断读取失败"); m.put("conflict", false);
+      m.put("detail", ""); m.put("rule", "诊断入口无法确认，待复核，不进分母");
+      return m;
+    }
+    boolean explicit = false, sepsis = false, site = false, negExplicit = false, negSepsis = false;
+    List<String> clauses = org.icu.sepsis.domain.InfectionText.clauses(e.diagnosisText);
+    for (int i = 0; i < clauses.size() && i < org.icu.sepsis.domain.InfectionText.DIAGNOSIS_CLAUSE_LIMIT; i++) {
+      String c = clauses.get(i);
+      var ce = org.icu.sepsis.domain.InfectionText.classify(c, EXPLICIT_SHOCK_DIAG);
+      var cs = org.icu.sepsis.domain.InfectionText.classify(c, SEPSIS_DIAG);
+      var ct = org.icu.sepsis.domain.InfectionText.classify(c, SITE_INFECTION_DIAG);
+      if (ce == org.icu.sepsis.domain.InfectionText.Clause.POSITIVE) explicit = true;
+      if (ce == org.icu.sepsis.domain.InfectionText.Clause.NEGATED) negExplicit = true;
+      if (cs == org.icu.sepsis.domain.InfectionText.Clause.POSITIVE) sepsis = true;
+      if (cs == org.icu.sepsis.domain.InfectionText.Clause.NEGATED) negSepsis = true;
+      if (ct == org.icu.sepsis.domain.InfectionText.Clause.POSITIVE) site = true;
+    }
+    String tier = explicit ? "explicit_shock" : sepsis ? "sepsis" : site ? "site_infection" : "none";
+    boolean conflict = (explicit && (negExplicit || negSepsis)) || (sepsis && negExplicit);
+    m.put("tier", tier);
+    m.put("tierLabel", switch (tier) {
+      case "explicit_shock" -> "明确休克诊断";
+      case "sepsis" -> "脓毒症诊断（需休克信号）";
+      case "site_infection" -> "部位感染（单独不够进分母）";
+      default -> "无脓毒症/休克诊断";
+    });
+    m.put("conflict", conflict);
+    m.put("detail", clip(e.diagnosisText, 60));
+    m.put("rule", "明确休克诊断直接进候选；脓毒血症/脓毒症/败血症须叠加休克信号；部位感染单独不够；否定/待排不算，诊断冲突待复核不进分母");
+    return m;
+  }
+
+  /**
+   * Single status derivation shared by the automatic gate and manual overrides.
+   * Returns {status, label, reason, candidateLevel}. septic_shock here means the case
+   * passes diagnosis entry + shock signal + infection (incl. diagnosis basis I1) + organ
+   * dysfunction with no diagnosis conflict; the board additionally requires pool
+   * eligibility, no manual exclusion and a determinable Bundle result for the formal
+   * denominator. pending (suspected_review) never enters the denominator.
+   */
+  static String[] deriveStatus(String tier, boolean conflict, Boolean shock, Boolean organ,
+      Boolean infection, Boolean i1) {
+    boolean entryOk = "explicit_shock".equals(tier) || "sepsis".equals(tier);
+    if (conflict && (entryOk || Boolean.TRUE.equals(shock)))
+      return new String[] {"suspected_review", "疑似，诊断冲突待复核", "DIAGNOSIS_CONFLICT", null};
+    if (Boolean.FALSE.equals(organ))
+      return new String[] {"not_met", "未见器官功能障碍", "NO_ORGAN_DYSFUNCTION", null};
+    if (Boolean.FALSE.equals(shock))
+      return new String[] {"not_met", "未达感染性休克候选条件（无休克信号）", "NO_SHOCK_SIGNAL", null};
+    if (Boolean.TRUE.equals(shock) && Boolean.TRUE.equals(organ)) {
+      if (!entryOk) {
+        if ("unknown".equals(tier))
+          return new String[] {"suspected_review", "疑似，诊断入口待复核", "DIAGNOSIS_ENTRY_UNKNOWN", null};
+        if (Boolean.TRUE.equals(infection))
+          return new String[] {"suspected_review", "疑似，无脓毒症/休克诊断入口待复核", "NO_DIAGNOSIS_ENTRY", null};
+        return new String[] {"suspected_review", "疑似，待复核感染证据", "NO_INFECTION_EVIDENCE", null};
+      }
+      if (!Boolean.TRUE.equals(infection) || !Boolean.TRUE.equals(i1))
+        return new String[] {"suspected_review", "疑似，待复核感染证据", "NO_INFECTION_EVIDENCE", null};
+      return new String[] {"septic_shock", "符合感染性休克质控候选条件", null,
+          "explicit_shock".equals(tier) ? "high" : "probable"};
+    }
+    if (Boolean.TRUE.equals(shock) && !Boolean.TRUE.equals(infection))
+      return new String[] {"suspected_review", "疑似，待复核感染证据", "NO_INFECTION_EVIDENCE", null};
+    return new String[] {"unknown", "证据不全，无法判定", "INSUFFICIENT_EVIDENCE", null};
   }
 
   /** Local candidate screening only: maximum valid normalized lactate in an explicitly verified window. */
@@ -410,7 +507,7 @@ public final class Icu05Rules {
     k1.put("timeMeaning", selected == null ? null : selected.timeMeaning);
     k1.put("windowConfirmed", windowConfirmed); k1.put("windowFrom", e.k1WindowStart);
     k1.put("windowTo", e.k1WindowEnd); k1.put("evaluatedTo", limit); k1.put("windowSource", e.k1WindowSource);
-    k1.put("scope", "仅本地质控候选筛查；需结合 K2、感染证据及人工复核，不等同临床确诊");
+    k1.put("scope", "仅本地质控候选筛查；需结合休克信号、诊断入口、感染证据及人工复核，不等同临床确诊");
     return k1;
   }
 
@@ -908,7 +1005,7 @@ public final class Icu05Rules {
 
   static List<String> limitations(Evidence e) {
     List<String> l = new ArrayList<>();
-    l.add("K1 按 T0 前 2h 至 T0 后 1h（不早于本次入院）窗口内有效乳酸最高值判定 ≥2 mmol/L；窗口未关闭时低于阈值或缺失保持无法判定，不按不满足计。仅用于本地质控候选筛查，需结合 K2、感染证据与人工复核，不等同临床确诊。");
+    l.add("K1 按 T0 前 2h 至 T0 后 1h（不早于本次入院）窗口内有效乳酸最高值判定 ≥2 mmol/L；窗口未关闭时低于阈值或缺失保持无法判定，不按不满足计。仅用于本地质控候选筛查，需结合休克信号、诊断入口、感染证据与人工复核，不等同临床确诊。");
     l.add("乳酸、氧合指数取血气记录，按病案号关联，动/静脉标本未区分。");
     l.add("抗菌药、升压药取执行用药的开始时间，药名按关键词与药品字典识别；补液执行明细同样取执行用药，但补液量不取执行单标称量。");
     l.add("血培养取医嘱" + ("orderTime".equals(e.cultureTimeField) ? "开立时间" : "审核时间") + "，不等于实际采血时间。");

@@ -45,13 +45,19 @@ public final class Icu05ManualRules {
       Map<String,Object> g=(Map<String,Object>)out.get("gate");
       for(String group:List.of("organ","infection","shock"))for(Map<String,Object> i:list(g.get(group)))apply(i,active,"gate",(String)i.get("code"));
       Boolean organ=Icu05Rules.anyTrue(list(g.get("organ"))), infection=Icu05Rules.anyTrue(list(g.get("infection")));
-      Boolean shock=Icu05Rules.all(value(item(list(g.get("shock")),"K1")),value(item(list(g.get("shock")),"K2")));
-      String status,label,reason;
-      if(Boolean.FALSE.equals(organ)){status="not_met";label="未见器官功能障碍";reason="NO_ORGAN_DYSFUNCTION";}
-      else if(Boolean.FALSE.equals(shock)){status="not_met";label="未达本地质控候选条件";reason="NOT_SEPTIC_SHOCK";}
-      else if(Boolean.TRUE.equals(shock)&&Boolean.TRUE.equals(organ)&&Boolean.TRUE.equals(infection)){status="septic_shock";label="符合本地质控候选条件";reason=null;}
-      else if(Boolean.TRUE.equals(shock)&&!Boolean.TRUE.equals(infection)){status="suspected_review";label="疑似，待复核感染证据";reason="NO_INFECTION_EVIDENCE";}
-      else {status="unknown";label="证据不全，无法判定";reason="INSUFFICIENT_EVIDENCE";}
+      // Same derivation as the automatic gate: shock signal = vasopressor (K2/S4) or
+      // lactate>=2 (K1) with low MAP (S3); diagnosis entry/conflict from the automatic gate.
+      Boolean shock=Icu05Rules.shockSignal(value(item(list(g.get("shock")),"K2")),
+          value(item(list(g.get("shock")),"K1")),value(item(list(g.get("organ")),"S3")));
+      Map<String,Object> entry=g.get("diagnosisEntry") instanceof Map?(Map<String,Object>)g.get("diagnosisEntry"):Map.of();
+      String[] derived=Icu05Rules.deriveStatus(String.valueOf(entry.getOrDefault("tier","unknown")),
+          Boolean.TRUE.equals(entry.get("conflict")),shock,organ,infection,
+          value(item(list(g.get("infection")),"I1")));
+      String status=derived[0],label=derived[1],reason=derived[2];
+      Map<String,Object> entryCopy=new LinkedHashMap<>(entry);
+      entryCopy.put("candidateLevel",derived[3]);
+      entryCopy.put("candidateLevelLabel","high".equals(derived[3])?"高度可能":"probable".equals(derived[3])?"较可能":null);
+      g.put("diagnosisEntry",entryCopy);g.put("shockSignal",shock);
       g.put("hasOrganDysfunction",organ);g.put("hasInfection",infection);g.put("isSepticShock",shock);g.put("suspectedWarning",Icu05Rules.anyTrue(list(g.get("shock"))));
       g.put("status",status);g.put("statusLabel",label);g.put("reason",reason);out.put("status",status);out.put("statusLabel",label);
       out.put("applicable",Set.of("septic_shock","suspected_review").contains(status));

@@ -153,14 +153,14 @@ class Icu05ProductionWindowFluidTest {
     k2Only.lactate.clear();
     k2Only.lactate.add(new Point(at(20), 1.2, null, "low"));
     Map<String, Object> r = Icu05Rules.evaluate(k2Only);
-    assertNotEquals("septic_shock", r.get("status"), "K2 alone is suspected, not confirmed");
+    assertEquals("septic_shock", r.get("status"), "vasopressor alone is a shock signal with sepsis diagnosis entry");
     @SuppressWarnings("unchecked") Map<String, Object> gate = (Map<String, Object>) r.get("gate");
     assertEquals(true, gate.get("suspectedWarning"));
 
     Evidence k1Only = productionEvidence();
     k1Only.drugs.clear();
     Map<String, Object> r2 = Icu05Rules.evaluate(k1Only);
-    assertNotEquals("septic_shock", r2.get("status"), "K1 alone (no vasopressor) is not confirmed");
+    assertEquals("septic_shock", r2.get("status"), "lactate>=2 with low MAP is a shock signal without vasopressor");
   }
 
   @Test void manualOverrideAllowedOnlyWithConfirmedWindow() {

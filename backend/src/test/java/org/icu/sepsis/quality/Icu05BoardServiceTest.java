@@ -83,7 +83,8 @@ class Icu05BoardServiceTest {
     e.drugs.add(drug);
     e.lactate.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(e.t0,4,null,"synthetic-lab"));
     Map<String,Object> unknown = org.icu.sepsis.sepsis.Icu05Rules.evaluate(e); unknown.put("available",true);
-    assertEquals("unknown",unknown.get("status"));
+    // 部位感染（肺炎）单独不够诊断入口：即使升压药休克信号成立也只待复核、不进分母
+    assertEquals("suspected_review",unknown.get("status"));
     @SuppressWarnings("unchecked") Map<String,Object> gate = (Map<String,Object>)unknown.get("gate");
     @SuppressWarnings("unchecked") List<Map<String,Object>> shock = (List<Map<String,Object>>)gate.get("shock");
     assertNull(shock.get(0).get("value"));
@@ -155,6 +156,22 @@ class Icu05BoardServiceTest {
       vaso.items.add(new org.icu.sepsis.sepsis.Icu05Rules.DrugItem("去甲肾上腺素注射液", 50.0));
       vaso.actions.add(new org.icu.sepsis.sepsis.Icu05Rules.Action(vaso.start, "start"));
       e.drugs.add(vaso);
+      // Bundle 可判定：血培养审核早于抗菌药、补液量达标，窗口 met/not_met 可查清
+      e.cultureOrders.add(new org.icu.sepsis.sepsis.Icu05Rules.Order("血培养", e.t0.plusSeconds(300), e.t0.plusSeconds(900), "cult"));
+      org.icu.sepsis.sepsis.Icu05Rules.Drug abx = new org.icu.sepsis.sepsis.Icu05Rules.Drug();
+      abx.start = e.t0.plusSeconds(2400); abx.sourceId = "abx";
+      abx.items.add(new org.icu.sepsis.sepsis.Icu05Rules.DrugItem("注射用美罗培南", 100.0));
+      e.drugs.add(abx);
+      for (long[] f : new long[][] {{1800, 500}, {5400, 1000}}) {
+        org.icu.sepsis.sepsis.Icu05Rules.Drug fluid = new org.icu.sepsis.sepsis.Icu05Rules.Drug();
+        fluid.start = e.t0.plusSeconds(f[0]); fluid.sourceId = "fluid" + f[0];
+        org.icu.sepsis.sepsis.Icu05Rules.DrugItem item =
+            new org.icu.sepsis.sepsis.Icu05Rules.DrugItem(f[1] == 500 ? "0.9%氯化钠注射液" : "乳酸林格注射液", (double) f[1]);
+        item.actualInfusedMl = (double) f[1];
+        fluid.items.add(item);
+        e.drugs.add(fluid);
+      }
+      e.lactate.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(e.t0.plusSeconds(4 * 3600), 2.1, null, "lac2"));
       org.icu.sepsis.sepsis.Icu05Rules.applyK1Window(e);
       return e;
     };
@@ -170,6 +187,10 @@ class Icu05BoardServiceTest {
     suspectedEvidence.lactate.clear();
     suspectedEvidence.lactate.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(
         suspectedEvidence.t0.plusSeconds(1200), 1.2, null, "lac-low"));
+    suspectedEvidence.map.clear();
+    suspectedEvidence.map.add(new org.icu.sepsis.sepsis.Icu05Rules.Point(
+        suspectedEvidence.t0.plusSeconds(600), 78, "NIBP", "map-ok"));
+    suspectedEvidence.drugs.removeIf(d -> d.items.stream().anyMatch(i -> i.name.contains("肾上腺素")));
     Map<String,Object> suspected = org.icu.sepsis.sepsis.Icu05Rules.evaluate(suspectedEvidence);
     suspected.put("available", true);
     assertNotEquals("septic_shock", suspected.get("status"));
@@ -177,6 +198,25 @@ class Icu05BoardServiceTest {
     Map<String,Object> board2 = Icu05BoardService.aggregate(
         List.of(new Icu05BoardService.Case(p1, confirmed), new Icu05BoardService.Case(p2, suspected)), NOW);
     assertEquals(1, board2.get("denominator"), "suspected-only case must not enter the denominator");
+  }
+
+  @Test void unknownCompletionExcludedFromFormalDenominator() {
+    var unknown = c("u", "septic_shock", true,
+        w("1h", "unknown", NOW.minusSeconds(3600), List.of()),
+        w("3h", "in_progress", NOW.plusSeconds(3600), List.of("WINDOW_OPEN")),
+        w("6h", "in_progress", NOW.plusSeconds(7200), List.of("WINDOW_OPEN")));
+    var done = c("d", "septic_shock", true,
+        w("1h", "met", NOW.minusSeconds(3600), List.of(), it("A1", true)),
+        w("3h", "met", NOW.minusSeconds(1800), List.of()),
+        w("6h", "met", NOW.minusSeconds(60), List.of()));
+    Map<String, Object> out = Icu05BoardService.aggregate(List.of(unknown, done), NOW);
+    assertEquals(1, out.get("denominator"), "完成情况未知不进正式分母");
+    assertEquals(1, out.get("strictDenominator"));
+    assertEquals(1, out.get("formalCompleted"));
+    assertEquals(1, out.get("unknownCompletion"));
+    assertEquals(2, out.get("candidateDenominator"));
+    @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("cases");
+    assertEquals("pending_review", rows.stream().filter(r -> "u".equals(r.get("patientId"))).findFirst().orElseThrow().get("candidateStatus"));
   }
 
   /** 异常输入防御：接口层 @Min(1)@Max(31) 之外，服务层再钳制，越界不放大查询窗。 */

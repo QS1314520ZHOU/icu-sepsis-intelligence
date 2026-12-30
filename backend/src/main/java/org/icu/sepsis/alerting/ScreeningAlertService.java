@@ -103,7 +103,7 @@ public class ScreeningAlertService {
       List<String> why = new ArrayList<>();
       if (vaso) why.add("正在使用升压药");
       if (lac != null && map != null) why.add("乳酸 " + fmt(lac.get("value")) + " mmol/L 且 " + map.get("label") + " " + fmt(map.get("value")) + " mmHg");
-      out.add(new Hit(SHOCK, "critical", "床旁筛查疑似休克：" + String.join("；", why) + "（本地候选须 K1 且 K2；K1 或 K2 仅疑似预警）", "bedside"));
+      out.add(new Hit(SHOCK, "critical", "床旁筛查疑似休克：" + String.join("；", why) + "（进分母须诊断入口+休克信号+感染证据+器官障碍）", "bedside"));
     }
     Object diagnosisRaw=review.get("recordedDiagnosis");
     Object diagnosisText=diagnosisRaw instanceof Map?((Map<?,?>)diagnosisRaw).get("text"):diagnosisRaw;
@@ -138,7 +138,7 @@ public class ScreeningAlertService {
     String status = String.valueOf(gate.get("status"));
     if ("septic_shock".equals(status) || "suspected_review".equals(status) || Boolean.TRUE.equals(gate.get("suspectedWarning"))) {
       String extra = gate.get("mapMin") == null ? "" : "；门控期最低 MAP " + fmt(gate.get("mapMin")) + " mmHg";
-      out.add(new Hit(SHOCK, "critical", "ICU-05 门控：" + gate.get("statusLabel") + extra + "（本地质控候选须 K1 且 K2；K1 或 K2 仅疑似预警，需人工复核）", "icu05"));
+      out.add(new Hit(SHOCK, "critical", "ICU-05 门控：" + gate.get("statusLabel") + extra + "（进分母须诊断入口+休克信号+感染证据+器官障碍，待复核不进分母，需人工复核）", "icu05"));
     } else if (Boolean.TRUE.equals(gate.get("hasInfection")) && Boolean.TRUE.equals(gate.get("hasOrganDysfunction"))) {
       out.add(new Hit(INFECTION, "high", "ICU-05 门控：有感染证据且存在器官功能障碍，未达本地质控候选条件", "icu05"));
     }
