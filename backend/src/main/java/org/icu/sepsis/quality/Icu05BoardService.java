@@ -199,12 +199,13 @@ public class Icu05BoardService {
         shock++;
         if (Boolean.TRUE.equals(el)) inPool++; else if (Boolean.FALSE.equals(el)) excluded++; else poolUnknown++;
       }
-      // 正式分母五卡的看板侧两卡：未人工排除（pool eligible，人工排除已置 false）
-      // 且 Bundle 完成情况查得清（全窗口 met=完成，或任一 not_met=未完成）。
-      // 完成情况未知（unknown/in_progress 且无 not_met）单独列 unknownCompletion，
-      // 不进正式分母（pending 口径不变）；窗口/指标率只在正式分母内统计。
+      // 文献口径：分母=感染性休克相关病例总数（五关+纳入条件+未人工排除，
+      // pool eligible，人工排除已置 false），分子=Bundle 全部窗口完成。
+      // 完成情况未知（unknown/in_progress 且无 not_met）进分母、不进分子，
+      // 单独列 unknownCompletion；pendingReview 待复核仍不进分母。
+      // 窗口/指标率统计范围随分母（含未知病例），rate 分母仍 met+notMet。
       boolean candidate = isShock && Boolean.TRUE.equals(el);
-      boolean counted = false;
+      boolean counted = candidate;
       if (candidate) {
         boolean anyNotMet = false, allMet = !windows(r).isEmpty();
         for (String k : WINDOWS) {
@@ -213,8 +214,8 @@ public class Icu05BoardService {
           if ("not_met".equals(st)) anyNotMet = true;
           if (!"met".equals(st)) allMet = false;
         }
-        if (allMet) { formalCompleted++; counted = true; }
-        else if (anyNotMet) { formalIncomplete++; counted = true; }
+        if (allMet) formalCompleted++;
+        else if (anyNotMet) formalIncomplete++;
         else unknownCompletion++;
       }
       if (counted) {
@@ -248,13 +249,13 @@ public class Icu05BoardService {
     out.put("updateMode","按请求重算，最长缓存 5 分钟；未接入可靠来源事件，不保证实时。");
     out.put("screened", screened); out.put("unavailable", unavailable);
     out.put("septicShock", shock); out.put("suspected", suspected);
-    int formalDenominator = formalCompleted + formalIncomplete;
+    int formalDenominator = formalCompleted + formalIncomplete + unknownCompletion;
     out.put("denominator", formalDenominator); out.put("excluded", excluded); out.put("poolUnknown", poolUnknown);
     out.put("candidateDenominator", inPool);
-    // 严格分母透传契约：pendingReview（疑似待复核）与 unknownCompletion（Bundle
-    // 完成情况未知）都不进正式分母、单独统计；分项自洽
-    // formalCompleted+formalIncomplete=strictDenominator，
-    // strictDenominator+unknownCompletion=candidateDenominator。
+    // 严格分母透传契约：pendingReview（疑似待复核）不进正式分母、单独统计；
+    // unknownCompletion（Bundle 完成情况未知）进分母、不进分子、单独列示。
+    // 分项自洽 formalCompleted+formalIncomplete+unknownCompletion
+    // =strictDenominator=denominator=candidateDenominator(inPool)。
     out.put("strictDenominator", formalDenominator);
     out.put("formalCompleted", formalCompleted);
     out.put("formalIncomplete", formalIncomplete);
@@ -284,7 +285,7 @@ public class Icu05BoardService {
     out.put("cases", rows);
     out.put("limitations", List.of(
         "按当前时刻用床旁同一规则重算，非上报口径的最终结果；“—”无法判定单列，不计为未完成。",
-        "分母：诊断入口（明确休克诊断，或脓毒症/脓毒血症/败血症）+休克信号（升压药，或乳酸≥2且MAP≤65）+感染证据（诊断有感染依据）+器官功能障碍+诊断不冲突，入院 24h 内进 ICU，未人工排除且 Bundle 完成情况查得清；待复核、完成情况未知、纳入条件无法确认的病例单列，不进分母。",
+        "分母为感染性休克相关病例总数：诊断入口（明确休克诊断，或脓毒症/脓毒血症/败血症）+休克信号（升压药，或乳酸≥2且MAP≤65）+感染证据（诊断有感染依据）+器官功能障碍+诊断不冲突，入院 24h 内进 ICU 且未人工排除；分子为 Bundle 全部窗口完成。完成情况未知进分母、不进分子并单列；待复核、纳入条件无法确认的病例单列，不进分母。",
         "统计范围按入科时间；结果缓存 5 分钟。"));
     return out;
   }
@@ -317,7 +318,7 @@ public class Icu05BoardService {
     m.put("patientId", c.p.id); m.put("encounterId", c.p.encounterId); m.put("label", c.p.label); m.put("bed", c.p.bed);
     m.put("simulated", c.p.simulated);
     m.put("status", status); m.put("statusLabel", r.get("statusLabel"));
-    m.put("candidateStatus", counted ? "confirmed" : "suspected_review".equals(status) || ("septic_shock".equals(status) && Boolean.TRUE.equals(el)) ? "pending_review" : "not_candidate"); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
+    m.put("candidateStatus", counted ? "confirmed" : "suspected_review".equals(status) ? "pending_review" : "not_candidate"); m.put("t0", r.get("t0")); m.put("eligible", el); m.put("counted", counted);
     List<Map<String, Object>> ws = new ArrayList<>();
     String next = null; Instant nextAt = null; Set<String> fails = new LinkedHashSet<>();
     boolean open = false, failed = false;

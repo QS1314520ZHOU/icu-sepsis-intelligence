@@ -38,5 +38,5 @@
 2. 休克信号：用升压药，或乳酸≥2 且 MAP≤65（本地 MAP 阈值沿用 ≤65，非 <70）。
 3. 感染证据 I1/I2/I3 任一，且诊断里确有感染依据（I1 硬门槛）。
 4. 器官功能障碍 S1–S4 任一。
-5. 正式分母再卡：入院 24h 内进 ICU 等纳入条件、未人工排除、Bundle 完成情况查得清（全窗口完成或任一未完成）；待复核（pending）与完成情况未知单独列、不进分母。
+5. 正式分母再卡：入院 24h 内进 ICU 等纳入条件、未人工排除。文献口径：分母=感染性休克相关病例总数，分子=Bundle 全部窗口完成；完成情况未知（unknown/in_progress 且无 not_met）进分母、不进分子并单列 unknownCompletion，待复核（pending）单独列、不进分母。分项自洽：formalCompleted+formalIncomplete+unknownCompletion=strictDenominator=denominator=candidateDenominator；窗口/指标率统计范围随分母（含未知病例），rate 分母仍为 met+notMet。
 与旧口径差异：旧为 K1（乳酸≥2）且 K2（升压药）两者都要、无诊断分层；现升压药单独、或乳酸高+血压低均可构成休克信号，但无脓毒症/休克诊断入口（如只有肺炎）不再进分母。

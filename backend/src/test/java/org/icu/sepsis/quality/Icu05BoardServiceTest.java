@@ -137,7 +137,7 @@ class Icu05BoardServiceTest {
     assertEquals(1,after.get("sourceIncomplete")); assertEquals(1,coverage.get("requiresReview")); assertEquals(1,after.get("classificationUnknown"));
     assertEquals(before.get("denominator"),after.get("denominator")); assertEquals(before.get("windows"),after.get("windows"));
   }
- @Test void failureReasonsCountEachPatientOnceAndExcludeUnknownWindows(){var failed=c("one","septic_shock",true,w("1h","not_met",NOW,List.of("AB_MISSING","AB_MISSING")));var unknown=c("two","septic_shock",true,w("1h","unknown",NOW,List.of("AB_MISSING")));var out=Icu05BoardService.aggregate(List.of(failed,unknown),NOW);var reasons=(List<Map<String,Object>>)out.get("failureReasons");assertEquals(1,reasons.size());assertEquals(1,reasons.get(0).get("cases"));assertEquals("1h",reasons.get(0).get("window"));}
+ @Test void failureReasonsCountEachPatientOnceAndExcludeUnknownWindows(){var failed=c("one","septic_shock",true,w("1h","not_met",NOW,List.of("AB_MISSING","AB_MISSING")));var unknown=c("two","septic_shock",true,w("1h","unknown",NOW,List.of("AB_MISSING")));var out=Icu05BoardService.aggregate(List.of(failed,unknown),NOW);var reasons=(List<Map<String,Object>>)out.get("failureReasons");assertEquals(1,reasons.size());assertEquals(1,reasons.get(0).get("cases"));assertEquals("1h",reasons.get(0).get("window"));assertEquals(2,out.get("denominator"),"未知病例进分母但不进未达标原因");assertEquals(1,out.get("unknownCompletion"));}
 
   /** K-02b: with the production K1 window applied, a confirmed case enters the denominator (not structurally 0);
    *  a suspected-only case does not. Synthetic fixture; pending mvn verification (docs/64). */
@@ -200,7 +200,8 @@ class Icu05BoardServiceTest {
     assertEquals(1, board2.get("denominator"), "suspected-only case must not enter the denominator");
   }
 
-  @Test void unknownCompletionExcludedFromFormalDenominator() {
+  /** 文献口径：完成情况未知进分母、不进分子并单列；待复核仍不进分母。 */
+  @Test void unknownCompletionInDenominatorNotNumerator() {
     var unknown = c("u", "septic_shock", true,
         w("1h", "unknown", NOW.minusSeconds(3600), List.of()),
         w("3h", "in_progress", NOW.plusSeconds(3600), List.of("WINDOW_OPEN")),
@@ -209,14 +210,34 @@ class Icu05BoardServiceTest {
         w("1h", "met", NOW.minusSeconds(3600), List.of(), it("A1", true)),
         w("3h", "met", NOW.minusSeconds(1800), List.of()),
         w("6h", "met", NOW.minusSeconds(60), List.of()));
-    Map<String, Object> out = Icu05BoardService.aggregate(List.of(unknown, done), NOW);
-    assertEquals(1, out.get("denominator"), "完成情况未知不进正式分母");
-    assertEquals(1, out.get("strictDenominator"));
-    assertEquals(1, out.get("formalCompleted"));
-    assertEquals(1, out.get("unknownCompletion"));
+    var pending = c("p", "suspected_review", null);
+    Map<String, Object> out = Icu05BoardService.aggregate(List.of(unknown, done, pending), NOW);
+    assertEquals(2, out.get("denominator"), "完成情况未知进正式分母");
+    assertEquals(2, out.get("strictDenominator"));
     assertEquals(2, out.get("candidateDenominator"));
+    assertEquals(1, out.get("formalCompleted"), "分子只计全部完成，未知不进分子");
+    assertEquals(0, out.get("formalIncomplete"));
+    assertEquals(1, out.get("unknownCompletion"));
+    assertEquals(1, out.get("pendingReview"), "待复核仍不进分母");
+    // 分项自洽：completed+incomplete+unknown=strict=denominator=candidate
+    assertEquals(out.get("strictDenominator"),
+        (int) out.get("formalCompleted") + (int) out.get("formalIncomplete") + (int) out.get("unknownCompletion"));
+    // 窗口统计范围随分母：未知病例的 unknown/in_progress 照常 tally，rate 分母仍 met+notMet
+    @SuppressWarnings("unchecked") List<Map<String, Object>> ws = (List<Map<String, Object>>) out.get("windows");
+    assertEquals(1, ws.get(0).get("met")); assertEquals(1, ws.get(0).get("unknown"));
+    assertEquals(0, ws.get(0).get("notMet")); assertEquals(1.0, ws.get(0).get("rate"));
+    assertEquals(1, ws.get(1).get("met")); assertEquals(1, ws.get(1).get("inProgress"));
+    assertEquals(1, ws.get(2).get("inProgress"));
+    // 指标率同样含未知病例（其指标未知单列，不按否计）
+    @SuppressWarnings("unchecked") List<Map<String, Object>> ind = (List<Map<String, Object>>) out.get("indicators");
+    assertEquals(1, ind.get(2).get("yes")); assertEquals(1, ind.get(2).get("unknown"));
     @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("cases");
-    assertEquals("pending_review", rows.stream().filter(r -> "u".equals(r.get("patientId"))).findFirst().orElseThrow().get("candidateStatus"));
+    Map<String, Object> u = rows.stream().filter(r -> "u".equals(r.get("patientId"))).findFirst().orElseThrow();
+    assertEquals(true, u.get("counted"), "未知病例 counted 标记随分母");
+    assertEquals("confirmed", u.get("candidateStatus"));
+    Map<String, Object> p = rows.stream().filter(r -> "p".equals(r.get("patientId"))).findFirst().orElseThrow();
+    assertEquals(false, p.get("counted"));
+    assertEquals("pending_review", p.get("candidateStatus"));
   }
 
   /** 异常输入防御：接口层 @Min(1)@Max(31) 之外，服务层再钳制，越界不放大查询窗。 */
